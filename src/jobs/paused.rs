@@ -22,7 +22,7 @@ use crate::session::{format_tag, stars, wire_segments};
 
 /// The `format` tag of a stored [`PausedDialog`]. Bumped on any change to
 /// its shape; no other version is read.
-pub const PAUSED_DIALOG_FORMAT: &str = "fints-client-paused/4";
+pub const PAUSED_DIALOG_FORMAT: &str = "fints-client-paused/5";
 
 format_tag!(
     /// The format tag of [`PausedDialog`] ([`PAUSED_DIALOG_FORMAT`]).
@@ -122,6 +122,12 @@ pub enum AnyResume {
     DepotTransactions(Resume<Vec<DepotTransaction>>),
     Transfer(Resume<TransferReceipt>),
     InstantStatus(Resume<InstantStatus>),
+    StandingOrders(Resume<Listing<StandingOrder>>),
+    ScheduledTransfers(Resume<Listing<ScheduledTransfer>>),
+    /// A change of a listed order.
+    OrderChange(Resume<OrderChanged>),
+    /// A delete of a listed order.
+    OrderDelete(Resume<OrderDeleted>),
 }
 
 /// Which job a paused step belongs to ([`AnyResume::kind`]).
@@ -134,6 +140,10 @@ pub enum ResumeKind {
     DepotTransactions,
     Transfer,
     InstantStatus,
+    StandingOrders,
+    ScheduledTransfers,
+    OrderChange,
+    OrderDelete,
 }
 
 impl AnyResume {
@@ -148,6 +158,10 @@ impl AnyResume {
             Self::DepotTransactions(_) => ResumeKind::DepotTransactions,
             Self::Transfer(_) => ResumeKind::Transfer,
             Self::InstantStatus(_) => ResumeKind::InstantStatus,
+            Self::StandingOrders(_) => ResumeKind::StandingOrders,
+            Self::ScheduledTransfers(_) => ResumeKind::ScheduledTransfers,
+            Self::OrderChange(_) => ResumeKind::OrderChange,
+            Self::OrderDelete(_) => ResumeKind::OrderDelete,
         }
     }
 
@@ -166,6 +180,10 @@ impl AnyResume {
             Job::DepotTransactions => Self::DepotTransactions(ticket(pending)),
             Job::Transfer => Self::Transfer(ticket(pending)),
             Job::InstantStatus => Self::InstantStatus(ticket(pending)),
+            Job::StandingOrders => Self::StandingOrders(ticket(pending)),
+            Job::ScheduledTransfers => Self::ScheduledTransfers(ticket(pending)),
+            Job::OrderChange => Self::OrderChange(ticket(pending)),
+            Job::OrderDelete => Self::OrderDelete(ticket(pending)),
         }
     }
 }
@@ -363,6 +381,7 @@ mod tests {
             params: StoredParams::new(&p),
             tan_overrides: TanOverrides::default(),
             pending: Some(PendingJob {
+                resent: false,
                 ticket: Ticket::Task(TaskReference::new("TASK0001")),
                 wait: Wait::Tan(TanChallenge {
                     challenge: ChallengeText::new("Ueberweisung an Beispiel 12,00"),
@@ -387,7 +406,7 @@ mod tests {
     fn round_trips_through_json_with_a_dialog_only_upd() {
         let paused = sample(None);
         let json = paused.to_json().unwrap();
-        assert!(json.contains("\"format\":\"fints-client-paused/4\""));
+        assert!(json.contains("\"format\":\"fints-client-paused/5\""));
         let back = PausedDialog::from_json(&json).unwrap();
         assert_eq!(back.to_json().unwrap(), json);
         let p = back.params.to_params();
@@ -401,8 +420,8 @@ mod tests {
     fn other_formats_and_unknown_fields_are_rejected() {
         let json = sample(None).to_json().unwrap();
         for other in [
-            "fints-client-paused/3",
-            "fints-client-paused/5",
+            "fints-client-paused/4",
+            "fints-client-paused/6",
             "fints-client-session/1",
         ] {
             match PausedDialog::from_json(&json.replace(PAUSED_DIALOG_FORMAT, other)) {
@@ -412,7 +431,7 @@ mod tests {
                 r => panic!("{other}: {r:?}"),
             }
         }
-        let bad = json.replace(PAUSED_DIALOG_FORMAT, "fints-client-paused/5");
+        let bad = json.replace(PAUSED_DIALOG_FORMAT, "fints-client-paused/4");
         assert!(serde_json::from_str::<PausedDialog>(&bad).is_err());
         let mut v: serde_json::Value = serde_json::from_str(&json).unwrap();
         v["extra"] = serde_json::json!(1);

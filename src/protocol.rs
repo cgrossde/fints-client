@@ -133,6 +133,48 @@ pub(crate) enum Segment {
         end_date: Option<Date>,
         touchdown: Option<TouchdownPoint>,
     },
+    /// HKCDB: SEPA-Daueraufträge Bestand (standing orders)
+    StandingOrders {
+        account: Account,
+        descriptors: Vec<String>,
+        touchdown: Option<TouchdownPoint>,
+    },
+    /// HKCSB: terminierte SEPA-Überweisungen Bestand (scheduled transfers)
+    ScheduledTransfers {
+        account: Account,
+        descriptors: Vec<String>,
+        touchdown: Option<TouchdownPoint>,
+    },
+    /// HKCSA: change a scheduled transfer, the pain.001 bytes as built.
+    ScheduledChange {
+        account: Account,
+        descriptor: String,
+        pain: Vec<u8>,
+        order_id: String,
+    },
+    /// HKCSL: delete a scheduled transfer; `data` (descriptor, pain.001)
+    /// when the bank wants the order data.
+    ScheduledDelete {
+        account: Account,
+        data: Option<(String, Vec<u8>)>,
+        order_id: String,
+    },
+    /// HKCDN: change a standing order, the pain.001 bytes as built.
+    StandingChange {
+        account: Account,
+        descriptor: String,
+        pain: Vec<u8>,
+        order_id: String,
+        details: crate::standing::OrderDetails,
+    },
+    /// HKCDL: delete a standing order; `data` (descriptor, pain.001) when
+    /// the bank wants the order data.
+    StandingDelete {
+        account: Account,
+        data: Option<(String, Vec<u8>)>,
+        order_id: String,
+        details: crate::standing::OrderDetails,
+    },
     /// HKTAN process 4: initiate TAN for a referenced segment
     TanProcess4 {
         reference_seg: SegmentRef,
@@ -286,6 +328,98 @@ impl Segment {
                     descriptors,
                     polling_id.as_deref(),
                     touchdown.as_deref(),
+                )
+            }
+            Segment::StandingOrders {
+                account,
+                descriptors,
+                touchdown,
+            } => {
+                let version = params.order_version(Order::StandingOrders)?;
+                request::hkcdb(
+                    number,
+                    version,
+                    &with_flag(account),
+                    descriptors,
+                    td(touchdown),
+                )
+            }
+            Segment::ScheduledTransfers {
+                account,
+                descriptors,
+                touchdown,
+            } => {
+                let version = params.order_version(Order::ScheduledTransfers)?;
+                request::hkcsb(
+                    number,
+                    version,
+                    &with_flag(account),
+                    descriptors,
+                    td(touchdown),
+                )
+            }
+            Segment::ScheduledChange {
+                account,
+                descriptor,
+                pain,
+                order_id,
+            } => {
+                let version = params.order_version(Order::ChangeScheduledTransfer)?;
+                request::hkcsa(
+                    number,
+                    version,
+                    &with_flag(account),
+                    descriptor,
+                    pain,
+                    order_id,
+                )
+            }
+            Segment::ScheduledDelete {
+                account,
+                data,
+                order_id,
+            } => {
+                let version = params.order_version(Order::DeleteScheduledTransfer)?;
+                request::hkcsl(
+                    number,
+                    version,
+                    &with_flag(account),
+                    data.as_ref().map(|(d, p)| (d.as_str(), p.as_slice())),
+                    order_id,
+                )
+            }
+            Segment::StandingChange {
+                account,
+                descriptor,
+                pain,
+                order_id,
+                details,
+            } => {
+                let version = params.order_version(Order::ChangeStanding)?;
+                request::hkcdn(
+                    number,
+                    version,
+                    &with_flag(account),
+                    descriptor,
+                    pain,
+                    order_id,
+                    details,
+                )
+            }
+            Segment::StandingDelete {
+                account,
+                data,
+                order_id,
+                details,
+            } => {
+                let version = params.order_version(Order::DeleteStanding)?;
+                request::hkcdl(
+                    number,
+                    version,
+                    &with_flag(account),
+                    data.as_ref().map(|(d, p)| (d.as_str(), p.as_slice())),
+                    order_id,
+                    details,
                 )
             }
             Segment::VopExecute { vop_id } => {

@@ -8,6 +8,7 @@ Part of the [bank list](../banks.md): what several banks have in common, and ban
 - **An account's identity at a bank is not its IBAN.** comdirect gives two accounts the same IBAN; DKB's credit card has none.
 - **The FinTS user ID is not always the web login.** Consorsbank appends a 3-digit user number; the library completes the short form (profile `user_id` rule).
 - **When a bank asks for app approval differs per bank and per request.** DKB asks at login, comdirect and Consorsbank (so far) not at all.
+- **A standing order's "next execution" is not a field.** DKB puts the next date into the first-date element and no future date into `ReqdExctnDt`, so the client computes it from the schedule (live 2026-11-29). A listing outside the UPD is refused: comdirect answers 9380 on an account without a Girokonto (live 2026-11-29). An empty listing is `3010` (DKB).
 
 ## Savings banks (reported, unverified here)
 

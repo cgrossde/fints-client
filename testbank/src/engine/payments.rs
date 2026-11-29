@@ -13,9 +13,10 @@ use std::str::FromStr;
 
 use fints_client::codec::defs::common::{Kti1, Tsp1};
 use fints_client::codec::defs::{
-    HiCcss1, HiIps1, HiIpss1, HiIpz1, HiIpz2, HiIpzs1, HiIpzs2, HiVpas1, HiVpp1, HiVpps1, HkCcs1,
-    HkIps1, HkIpz1, HkIpz2, HkVpa1, HkVpp1, InstantPaymentParameters1, InstantPaymentParameters2,
-    InstantStatusParameters1, PayeeCheckParameters1, PayeeCheckResult1,
+    HiCcss1, HiCdn1, HiCsa1, HiIps1, HiIpss1, HiIpz1, HiIpz2, HiIpzs1, HiIpzs2, HiVpas1, HiVpp1,
+    HiVpps1, HkCcs1, HkCdl1, HkCdn1, HkCsa1, HkCsl1, HkIps1, HkIpz1, HkIpz2, HkVpa1, HkVpp1,
+    InstantPaymentParameters1, InstantPaymentParameters2, InstantStatusParameters1,
+    PayeeCheckParameters1, PayeeCheckResult1, StandingOrderDetails3,
 };
 use fints_client::codec::{Bin, Dat, Jn, RawSegment, Tim};
 use quick_xml::Reader;
@@ -27,7 +28,8 @@ use super::{
     continue_tan, decode, exemption, method_for, num, version_of,
 };
 use crate::model::{
-    BankModel, Delivery, LimitAnswer, OnMatch, Payment, PaymentsModel, ResultAs, TanRule, VopModel,
+    BankModel, Delivery, LimitAnswer, OnMatch, Payment, PaymentsModel, ResultAs, SentDetails,
+    TanRule, VopModel,
 };
 use crate::request::Request;
 use crate::response::{Answer, Feedback, MESSAGE_WARNINGS, Reply};
@@ -36,9 +38,14 @@ use crate::response::{Answer, Feedback, MESSAGE_WARNINGS, Reply};
 /// bank executes at once; the date is the fixed value 1999-01-01).
 const EXECUTION_DATE: &str = "1999-01-01";
 
-/// Whether `code` is a payment order the test bank executes.
+/// Whether `code` is a payment order the test bank executes, or a change
+/// or delete of a listed order, which goes the same way (payee check when
+/// HIVPPS lists it, then the TAN).
 pub(super) fn is_payment(code: &str) -> bool {
-    matches!(code, "HKCCS" | "HKIPZ")
+    matches!(
+        code,
+        "HKCCS" | "HKIPZ" | "HKCSA" | "HKCSL" | "HKCDN" | "HKCDL"
+    )
 }
 
 /// The result of the payee check for one transaction.
@@ -108,6 +115,8 @@ struct ParsedPain {
     payee_iban: String,
     amount: Decimal,
     instant: bool,
+    /// `RmtInf/Ustrd`; empty without one.
+    purpose: String,
 }
 
 fn local_name(name: &[u8]) -> String {
@@ -206,6 +215,7 @@ fn parse_pain(xml: &[u8]) -> Result<ParsedPain, String> {
         instant: texts
             .iter()
             .any(|(p, t)| has(p, "LclInstrm") && ends(p, &["Cd"]) && t == "INST"),
+        purpose: find("Ustrd", &|p| ends(p, &["RmtInf", "Ustrd"])).unwrap_or_default(),
     })
 }
 
@@ -217,6 +227,10 @@ struct Parts {
     message: Vec<u8>,
     /// HKIPZ 2 "Umwandlung nach SEPA-Überweisung zulässig".
     convert: bool,
+    /// HKCSA, HKCSL, HKCDN, HKCDL: the listed order's ID.
+    order_id: Option<String>,
+    /// HKCDN, HKCDL: "Dauerauftragdetails".
+    details: Option<StandingOrderDetails3>,
 }
 
 fn parts(code: &str, raw: &RawSegment) -> Result<Parts, String> {
@@ -230,6 +244,8 @@ fn parts(code: &str, raw: &RawSegment) -> Result<Parts, String> {
                 descriptor: s.descriptor.as_str().into(),
                 message: s.message.0,
                 convert: false,
+                order_id: None,
+                details: None,
             }
         }
         ("HKIPZ", 1) => {
@@ -240,6 +256,8 @@ fn parts(code: &str, raw: &RawSegment) -> Result<Parts, String> {
                 descriptor: s.descriptor.as_str().into(),
                 message: s.message.0,
                 convert: false,
+                order_id: None,
+                details: None,
             }
         }
         ("HKIPZ", 2) => {
@@ -250,6 +268,62 @@ fn parts(code: &str, raw: &RawSegment) -> Result<Parts, String> {
                 descriptor: s.descriptor.as_str().into(),
                 message: s.message.0,
                 convert: s.convert_to_sepa_allowed.is_some_and(|j| j.0),
+                order_id: None,
+                details: None,
+            }
+        }
+        ("HKCSA", 1) => {
+            let s = decode::<HkCsa1>(raw)?;
+            Parts {
+                version,
+                account: s.account,
+                descriptor: s.descriptor.as_str().into(),
+                message: s.message.0,
+                convert: false,
+                order_id: Some(s.order_id.as_str().into()),
+                details: None,
+            }
+        }
+        ("HKCSL", 1) => {
+            let s = decode::<HkCsl1>(raw)?;
+            if s.descriptor.is_some() != s.message.is_some() {
+                return Err("HKCSL: descriptor and pain.001 go together".into());
+            }
+            Parts {
+                version,
+                account: s.account,
+                descriptor: s.descriptor.map(|d| d.as_str().into()).unwrap_or_default(),
+                message: s.message.map(|m| m.0).unwrap_or_default(),
+                convert: false,
+                order_id: Some(s.order_id.as_str().into()),
+                details: None,
+            }
+        }
+        ("HKCDN", 1) => {
+            let s = decode::<HkCdn1>(raw)?;
+            Parts {
+                version,
+                account: s.account,
+                descriptor: s.descriptor.as_str().into(),
+                message: s.message.0,
+                convert: false,
+                order_id: s.order_id.map(|id| id.as_str().into()),
+                details: s.details,
+            }
+        }
+        ("HKCDL", 1) => {
+            let s = decode::<HkCdl1>(raw)?;
+            if s.descriptor.is_some() != s.message.is_some() {
+                return Err("HKCDL: descriptor and pain.001 go together".into());
+            }
+            Parts {
+                version,
+                account: s.account,
+                descriptor: s.descriptor.map(|d| d.as_str().into()).unwrap_or_default(),
+                message: s.message.map(|m| m.0).unwrap_or_default(),
+                convert: false,
+                order_id: s.order_id.map(|id| id.as_str().into()),
+                details: Some(s.details),
             }
         }
         (c, v) => return Err(format!("{c} {v} is not offered by the test bank")),
@@ -263,10 +337,20 @@ struct Checked {
     pain: ParsedPain,
     debtor_iban: String,
     converted: bool,
+    /// A change (HKCSA, HKCDN) whose payee name and IBAN are the listed
+    /// order's.
+    payee_as_listed: bool,
 }
 
 fn order_code(code: &str) -> &'static str {
-    if code == "HKCCS" { "HKCCS" } else { "HKIPZ" }
+    match code {
+        "HKCCS" => "HKCCS",
+        "HKCSA" => "HKCSA",
+        "HKCSL" => "HKCSL",
+        "HKCDN" => "HKCDN",
+        "HKCDL" => "HKCDL",
+        _ => "HKIPZ",
+    }
 }
 
 /// The bank's checks of a payment order. The outer error is a violation of
@@ -279,6 +363,12 @@ fn check_order(
     code: &str,
     raw: &RawSegment,
 ) -> Result<Result<Checked, Answer>, String> {
+    if matches!(code, "HKCSA" | "HKCSL") {
+        return check_listed(m, done, code, raw);
+    }
+    if matches!(code, "HKCDN" | "HKCDL") {
+        return check_standing(m, done, code, raw);
+    }
     let parts = parts(code, raw)?;
     let (offered, formats) = match code {
         "HKCCS" => (p.hkccs, &p.hkccs_formats),
@@ -336,6 +426,105 @@ fn check_order(
         pain,
         debtor_iban,
         converted,
+        payee_as_listed: false,
+    }))
+}
+
+/// The bank's checks of a change or delete of a listed scheduled
+/// transfer: the order must be listed for the account (else `9210`), the
+/// pain.001 in the listed version; HKCSA must carry an execution date,
+/// HKCSL the order data when HICSLS asks for it, matching the order (else
+/// `9010`). The bank knows the order, so a delete without data is checked
+/// against the stored one.
+fn check_listed(
+    m: &BankModel,
+    done: &[Payment],
+    code: &str,
+    raw: &RawSegment,
+) -> Result<Result<Checked, Answer>, String> {
+    let s = m
+        .standing
+        .as_ref()
+        .ok_or_else(|| format!("{code}: the model lists no orders"))?;
+    let parts = parts(code, raw)?;
+    if !m.jobs.contains_key(code) {
+        return Err(format!("{code} is not offered by the bank"));
+    }
+    let account = match checked_account(m, &AccountRef::kti(&parts.account), code) {
+        Ok(a) => a,
+        Err(refused) => return Ok(Err(refused)),
+    };
+    let debtor_iban = account.iban.clone().unwrap_or_default();
+    let order_id = parts.order_id.clone().unwrap_or_default();
+    let listed = super::standing::current_scheduled(s, done)
+        .into_iter()
+        .find(|o| o.account == account.number && o.order_id.as_deref() == Some(&order_id));
+    let Some(listed) = listed else {
+        return Ok(Err(Answer::error(
+            "9210",
+            "Auftragsidentifikation unbekannt",
+        )));
+    };
+    let data_required = s
+        .params
+        .iter()
+        .any(|(c, _, body)| *c == "HICSLS" && body.ends_with("+J"));
+    let sent = !parts.message.is_empty();
+    if sent && parts.descriptor != s.pain {
+        return Err(format!(
+            "{code} descriptor {:?}, the order was listed as {:?}",
+            parts.descriptor, s.pain
+        ));
+    }
+    let pain = match (code, sent) {
+        ("HKCSL", false) if data_required => {
+            return Err("HKCSL without the order data HICSLS asks for".into());
+        }
+        ("HKCSL", false) => ParsedPain {
+            msg_name: String::new(),
+            msg_id: String::new(),
+            pmt_inf_id: String::new(),
+            exec_date: listed.date.to_string(),
+            end_to_end_id: String::new(),
+            payee_name: listed.payee_name.clone(),
+            payee_iban: listed.payee_iban.clone(),
+            amount: Decimal::from_str(&listed.amount).map_err(|e| e.to_string())?,
+            instant: false,
+            purpose: listed.purpose.clone(),
+        },
+        ("HKCSA", false) => return Err("HKCSA without a pain.001".into()),
+        _ => parse_pain(&parts.message)?,
+    };
+    if code == "HKCSA" {
+        if pain.exec_date == EXECUTION_DATE {
+            return Ok(Err(Answer::error(
+                "9210",
+                "Kein Ausführungsdatum angegeben",
+            )));
+        }
+        if done.iter().any(|d| d.msg_id == pain.msg_id) {
+            return Ok(Err(Answer::error("9390", "Doppeleinreichung")));
+        }
+    } else if sent {
+        let same = pain.payee_iban == listed.payee_iban
+            && Decimal::from_str(&listed.amount).ok() == Some(pain.amount)
+            && pain.exec_date == listed.date.to_string();
+        if !same {
+            return Ok(Err(Answer::error(
+                "9010",
+                "Auftragsidentifikation stimmt nicht mit Auftragsdaten überein",
+            )));
+        }
+    }
+    let payee_as_listed =
+        pain.payee_iban == listed.payee_iban && pain.payee_name == listed.payee_name;
+    Ok(Ok(Checked {
+        code: order_code(code),
+        parts,
+        pain,
+        debtor_iban,
+        converted: false,
+        payee_as_listed,
     }))
 }
 
@@ -353,6 +542,9 @@ pub(super) fn execute_payment(
         Ok(c) => c,
         Err(refused) => return Ok(refused),
     };
+    if matches!(c.code, "HKCSA" | "HKCSL" | "HKCDN" | "HKCDL") {
+        return Ok(execute_listed(m, done, c, vop_id));
+    }
     let instant = c.code == "HKIPZ" && !c.converted;
     let order_id = (c.code == "HKIPZ").then(|| format!("INST{:04}", done.len() + 1));
     done.push(Payment {
@@ -367,6 +559,10 @@ pub(super) fn execute_payment(
         instant,
         converted: c.converted,
         order_id: order_id.clone(),
+        new_order_id: None,
+        purpose: c.pain.purpose,
+        execution_date: None,
+        details: None,
         vop_id,
         status_polls: 0,
     });
@@ -404,6 +600,276 @@ pub(super) fn execute_payment(
         answer = answer.with_data(reply);
     }
     Ok(answer)
+}
+
+/// Carries out a checked change or delete: records it (later listings
+/// apply it) and answers `0020`, with HICSA for a change.
+fn execute_listed(
+    m: &BankModel,
+    done: &mut Vec<Payment>,
+    c: Checked,
+    vop_id: Option<Vec<u8>>,
+) -> Answer {
+    let old = c.parts.order_id.clone().unwrap_or_default();
+    let renew = m
+        .standing
+        .as_ref()
+        .is_some_and(|s| s.new_order_id_on_change);
+    let change = matches!(c.code, "HKCSA" | "HKCDN");
+    let new_order_id = (change && renew).then(|| format!("{old}-1"));
+    let details = c
+        .parts
+        .details
+        .as_ref()
+        .filter(|_| c.code == "HKCDN")
+        .map(|d| SentDetails {
+            first: d.first.clamped(),
+            unit: d.unit.as_str().to_string(),
+            interval: d.interval.value() as u8,
+            day: d.day.value() as u8,
+            last: d.last.map(|l| l.clamped()),
+        });
+    let execution_date = (c.code == "HKCSA")
+        .then(|| c.pain.exec_date.parse().ok())
+        .flatten();
+    done.push(Payment {
+        order: c.code,
+        version: c.parts.version,
+        debtor_iban: c.debtor_iban,
+        msg_id: c.pain.msg_id,
+        end_to_end_id: c.pain.end_to_end_id,
+        payee_name: c.pain.payee_name,
+        payee_iban: c.pain.payee_iban,
+        amount: c.pain.amount,
+        instant: false,
+        converted: false,
+        order_id: Some(old.clone()),
+        new_order_id: new_order_id.clone(),
+        purpose: c.pain.purpose,
+        execution_date,
+        details,
+        vop_id,
+        status_polls: 0,
+    });
+    if !change {
+        return Answer::code("0020", "Auftrag gelöscht");
+    }
+    let (order_id, previous_order_id) = match new_order_id {
+        Some(new) => (an(&new), Some(an(&old))),
+        None => (an(&old), None),
+    };
+    if c.code == "HKCDN" {
+        let hicdn = HiCdn1 {
+            order_id,
+            previous_order_id,
+        };
+        return Answer::code("0020", TEXT_OK).with_data(hicdn);
+    }
+    let hicsa = HiCsa1 {
+        order_id,
+        previous_order_id,
+    };
+    Answer::code("0020", TEXT_OK).with_data(hicsa)
+}
+
+/// The bank's checks of a change or delete of a listed standing order:
+/// the order must be listed for the account (else `9210`), the details
+/// present; HKCDN may change only what HICDNS lets change (else `9210`
+/// "Wert nicht änderbar"), its interval and day must be in the HICDNS
+/// lists (else `9210`); HKCDL's details and, when HICDLS asks for it,
+/// its order data must match the stored order (else `9010`). No lead time
+/// is checked (the test bank has no clock).
+fn check_standing(
+    m: &BankModel,
+    done: &[Payment],
+    code: &str,
+    raw: &RawSegment,
+) -> Result<Result<Checked, Answer>, String> {
+    let s = m
+        .standing
+        .as_ref()
+        .ok_or_else(|| format!("{code}: the model lists no orders"))?;
+    let parts = parts(code, raw)?;
+    if !m.jobs.contains_key(code) {
+        return Err(format!("{code} is not offered by the bank"));
+    }
+    let account = match checked_account(m, &AccountRef::kti(&parts.account), code) {
+        Ok(a) => a,
+        Err(refused) => return Ok(Err(refused)),
+    };
+    let debtor_iban = account.iban.clone().unwrap_or_default();
+    let Some(order_id) = parts.order_id.clone() else {
+        return Err(format!("{code} without order ID: the client deletes by ID"));
+    };
+    let Some(details) = parts.details.clone() else {
+        return Err(format!("{code} without Dauerauftragdetails"));
+    };
+    let listed = super::standing::current_standing(s, done)
+        .into_iter()
+        .find(|o| o.account == account.number && o.order_id.as_deref() == Some(&order_id));
+    let Some(listed) = listed else {
+        return Ok(Err(Answer::error(
+            "9210",
+            "Auftragsidentifikation unbekannt",
+        )));
+    };
+    let param = |name: &str| {
+        s.params
+            .iter()
+            .find(|(c, _, _)| *c == name)
+            .map(|(_, _, body)| body.rsplit('+').next().unwrap_or_default().to_string())
+            .unwrap_or_default()
+    };
+    let sent = !parts.message.is_empty();
+    if sent && parts.descriptor != s.pain {
+        return Err(format!(
+            "{code} descriptor {:?}, the order was listed as {:?}",
+            parts.descriptor, s.pain
+        ));
+    }
+    let same_details = details.first.clamped() == listed.first_as_listed(s)
+        && details.unit.as_str() == listed.unit
+        && details.interval.value() == u64::from(listed.interval)
+        && details.day.value() == u64::from(listed.day)
+        && details.last.map(|l| l.clamped()) == listed.last;
+    let listed_amount = Decimal::from_str(&listed.amount).map_err(|e| e.to_string())?;
+    if code == "HKCDL" {
+        let data_required = param("HICDLS").ends_with(":J");
+        if data_required && !sent {
+            return Err("HKCDL without the order data HICDLS asks for".into());
+        }
+        let pain = if sent {
+            parse_pain(&parts.message)?
+        } else {
+            ParsedPain {
+                msg_name: String::new(),
+                msg_id: String::new(),
+                pmt_inf_id: String::new(),
+                exec_date: String::new(),
+                end_to_end_id: String::new(),
+                payee_name: listed.payee_name.clone(),
+                payee_iban: listed.payee_iban.clone(),
+                amount: listed_amount,
+                instant: false,
+                purpose: listed.purpose.clone(),
+            }
+        };
+        if !same_details || pain.payee_iban != listed.payee_iban || pain.amount != listed_amount {
+            return Ok(Err(Answer::error(
+                "9010",
+                "Auftragsidentifikation stimmt nicht mit Auftragsdaten überein",
+            )));
+        }
+        return Ok(Ok(Checked {
+            code: order_code(code),
+            parts,
+            pain,
+            debtor_iban,
+            converted: false,
+            payee_as_listed: false,
+        }));
+    }
+    if !sent {
+        return Err("HKCDN without a pain.001".into());
+    }
+    let pain = parse_pain(&parts.message)?;
+    if pain.exec_date != "1999-01-01" {
+        return Err(format!(
+            "HKCDN ReqdExctnDt {:?}: the schedule travels in the details, the pain.001 carries 1999-01-01",
+            pain.exec_date
+        ));
+    }
+    if done.iter().any(|d| d.msg_id == pain.msg_id) {
+        return Ok(Err(Answer::error("9390", "Doppeleinreichung")));
+    }
+    // HICDNS: 0 scheduled changes, min, max lead, then nine flags,
+    // monthly intervals, month days, weekly intervals, weekdays.
+    let hicdns = param("HICDNS");
+    let f: Vec<&str> = hicdns.split(':').collect();
+    let allowed = |i: usize| f.get(i + 3) == Some(&"J");
+    let pairs = |i: usize| -> Vec<u64> {
+        let t = f.get(i).copied().unwrap_or_default();
+        if t == "00" || t == "0" {
+            return Vec::new();
+        }
+        t.as_bytes()
+            .chunks(if i == 15 { 1 } else { 2 })
+            .filter_map(|c| std::str::from_utf8(c).ok()?.parse().ok())
+            .collect()
+    };
+    let changed = [
+        pain.payee_iban != listed.payee_iban,
+        pain.payee_name != listed.payee_name,
+        pain.amount != listed_amount,
+        pain.purpose != listed.purpose,
+        details.first.clamped() != listed.first_as_listed(s),
+        details.unit.as_str() != listed.unit,
+        details.interval.value() != u64::from(listed.interval),
+        details.day.value() != u64::from(listed.day),
+        details.last.map(|l| l.clamped()) != listed.last,
+    ];
+    if changed.iter().enumerate().any(|(i, c)| *c && !allowed(i)) {
+        return Ok(Err(Answer::error("9210", "Wert nicht änderbar")));
+    }
+    let weekly = details.unit.as_str() == "W";
+    let (intervals, mut days) = if weekly {
+        (pairs(14), pairs(15))
+    } else {
+        (pairs(12), pairs(13))
+    };
+    // A listed 31 stands for the month's end (Messages D: "Der 31. eines
+    // Monats ist als Ultimo (99) zu kodieren").
+    if !weekly && days.contains(&31) {
+        days.push(99);
+    }
+    // An empty list ("00") allows every value; else only the listed ones,
+    // the ultimo codes 97 to 99 included. Only a changed value is held to
+    // the lists.
+    let offered = |list: &[u64], v: u64| list.is_empty() || list.contains(&v);
+    let (unit_changed, interval_changed, day_changed) = (changed[5], changed[6], changed[7]);
+    if (unit_changed || interval_changed) && !offered(&intervals, details.interval.value())
+        || (unit_changed || day_changed) && !offered(&days, details.day.value())
+    {
+        return Ok(Err(Answer::error(
+            "9210",
+            "Turnus ist kein Ausführungsturnus",
+        )));
+    }
+    // "Erstmals ausführen am" must be an execution day of the schedule,
+    // when the change touches it.
+    if (changed[4] || unit_changed || interval_changed || day_changed)
+        && !on_schedule(details.first.clamped(), weekly, details.day.value())
+    {
+        return Ok(Err(Answer::error(
+            "9210",
+            "Das angegebene Datum ist kein Ausführungsdatum",
+        )));
+    }
+    let payee_as_listed =
+        pain.payee_iban == listed.payee_iban && pain.payee_name == listed.payee_name;
+    Ok(Ok(Checked {
+        code: order_code(code),
+        parts,
+        pain,
+        debtor_iban,
+        converted: false,
+        payee_as_listed,
+    }))
+}
+
+/// Whether `date` is an execution day: the weekday (1 = Monday) of a weekly
+/// order, the day of the month (past the month's end: its last day) or the
+/// ultimo codes 97 to 99 of a monthly one.
+fn on_schedule(date: jiff::civil::Date, weekly: bool, day: u64) -> bool {
+    if weekly {
+        return date.weekday().to_monday_one_offset() as u64 == day;
+    }
+    let last = date.last_of_month().day() as u64;
+    let want = match day {
+        97..=99 => last - (99 - day),
+        d => d.min(last),
+    };
+    date.day() as u64 == want
 }
 
 /// The payee check against the registry.
@@ -751,7 +1217,9 @@ impl State {
             }
             return self.vpa_with_tan(m, req, t, dialog);
         }
-        let order = ["HKCCS", "HKIPZ"].into_iter().find(|c| present.contains(c));
+        let order = ["HKCCS", "HKIPZ", "HKCSA", "HKCSL", "HKCDN", "HKCDL"]
+            .into_iter()
+            .find(|c| present.contains(c));
         let Some(order) = order else {
             if present != ["HKVPP"] || tan.is_some() {
                 return Err(format!("{present:?} is not a payment message of the bank"));
@@ -840,6 +1308,15 @@ impl State {
             Err(refused) => return Ok(vec![(order_no, refused)]),
         };
         self.next_vop += 1;
+        let skip = checked.payee_as_listed
+            && m.standing
+                .as_ref()
+                .is_some_and(|s| s.payee_check_skipped_when_unchanged);
+        if skip {
+            let mut out = vec![(vpp_no, Answer::code(NOT_NEEDED.0, NOT_NEEDED.1))];
+            out.extend(self.start_order(m, dialog, t, (order_no, raw), order, None)?);
+            return Ok(out);
+        }
         let mut case = PaymentCase {
             code: checked.code,
             pain: checked.parts.message.clone(),

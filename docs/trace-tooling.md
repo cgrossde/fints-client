@@ -56,9 +56,9 @@ Code: `src/mask/pseudonym.rs` (`Identities`, one per recorder), applied by `mask
 
 | Class | Stand-in | Where |
 |---|---|---|
-| own IBAN | alias of the account part | KTI (HKSAL, HKKAZ, HKCAZ, HKTAN, HKCCS, HKIPZ, HKIPS and the answers), KTZ (HISPA), HIUPD 2; MT940 `:25:`; the statement's own account in camt (`…/Acct/Id/IBAN`); the debtor account of a pain.001 |
+| own IBAN | alias of the account part | KTI (HKSAL, HKKAZ, HKCAZ, HKTAN, HKCCS, HKIPZ, HKIPS, HKCDB, HKCDN, HKCDL, HKCSB, HKCSA, HKCSL and the answers), KTZ (HISPA), HIUPD 2; MT940 `:25:`; the statement's own account in camt (`…/Acct/Id/IBAN`); the debtor account of a pain.001 |
 | IBAN of anyone else | alias of the whole BBAN | HIVPP payee IBAN, IBAN-like words in HIRMG/HIRMS texts; MT940 `:86:` `?31` (also when the bank wrapped it over two lines) and `IBAN+`; every other camt and pain `IBAN` |
-| account number | alias | KTV, KTI and KTZ number; MT940 `:25:` and `:86:` `?31` when not an IBAN; MT535 `:97A:` depot number; camt `…Acct/Id/Othr/Id` |
+| account number | alias | KTV, KTI and KTZ number; every word of six or more digits in HIRMG/HIRMS texts (a user ID, a BLZ or an undotted date there goes too; live 2026-11-29, comdirect quoted the user ID in a 9380 text); MT940 `:25:` and `:86:` `?31` when not an IBAN; MT535 `:97A:` depot number; camt `…Acct/Id/Othr/Id` |
 | user ID | alias | user and customer ID: HKIDN 2, HNSHK and HNVSK key name, HIUPA 1, HIUPD 3 |
 | creditor ID | alias | `CdtrSchmeId/…/Id`; MT940 `CRED+` |
 | system ID | pseudonym | HKIDN 3, HNSHK and HNVSK security identification, HISYN 1 |
@@ -118,7 +118,7 @@ A segment the library has no field list for is what a new bank adds, and nobody 
 
 ## Replay
 
-`fints_client_testbank::replay` plays the bank side of a trace back to the client over `replay::standard_run`, the same function `record_trace` runs. `tests/replay_test.rs` replays every `fixtures/replay/*.trace.json`; `*.transfer.trace.json` is skipped, because the standard run sends no payment. With `REPLAY_LOCAL=1` it replays `local/` too.
+`fints_client_testbank::replay` plays the bank side of a trace back to the client over `replay::standard_run`, the same function `record_trace` runs. `tests/replay_test.rs` replays every `fixtures/replay/*.trace.json`. `*.transfer.trace.json`, `*.standing-change.trace.json` and `*.standing-delete.trace.json` are skipped, because the standard run sends no order. `*.standing.trace.json` (`scripts/try-bank.sh <BLZ> --standing-orders`) is replayed through `replay::standing_run`, the run `examples/standing_orders.rs` records, for the accounts the trace's HKCDB and HKCSB exchanges name. With `REPLAY_LOCAL=1` it replays `local/` too.
 
 - **Structure, not values.** For each request the replay compares segment codes in order, versions, numbers, the count of data elements and group elements, and for HKTAN the process and the segment it refers to. Values are stars, shapes or change per run. A difference is a `Violation`; the recorded answer is sent all the same, so one run shows every difference.
 - **Valid data from shapes.** A shape-masked value is made valid again (`trace::unshape_text`, `trace::unshape_statement`): `#` becomes `1` in amounts and `X` in text, so the client parses the bank's own layout with as many entries as were recorded. Starred values are filled from the client's own request or with a synthetic value; testbank/README.md lists which.
@@ -139,8 +139,8 @@ A profile is a `BankModel` in `testbank/src/profiles.rs` (`consorsbank()`, `dkb(
 
 ## Where traces live
 
-- `testbank/fixtures/replay/*.trace.json`: committed, replayed by default. These are `synthetic-decoupled.trace.json` (from the synthetic test bank) and the read traces of DKB, comdirect and Consorsbank: `dkb-12030000.trace.json`, `comdirect-20041155.trace.json` and `consorsbank-76030080.trace.json`. The transfer recordings beside them (`*.transfer.trace.json`, and `dkb-12030000.transfer.cancelled.json`, cancelled at the payee check) are evidence for the bank pages and are not replayed.
-- `testbank/fixtures/replay/local/`: git ignores it. Live recordings (`scripts/try-bank.sh`, with `--transfer` for a payment) and failed runs (`<bank>-<BLZ>.failed-<time>.json`, kept beside the trace, never replacing it, not replayed) are here. A trace from a user, for example a diagnostic trace from an app, is never committed.
+- `testbank/fixtures/replay/*.trace.json`: committed, replayed by default. These are `synthetic-decoupled.trace.json` (from the synthetic test bank), `synthetic-comdirect.standing.trace.json` and `synthetic-dkb.standing.trace.json` (listings recorded from the test bank's comdirect and DKB profiles: comdirect's refusal with 9380, DKB's listings with HKTAN answered 3076), and the read traces of DKB, comdirect and Consorsbank: `dkb-12030000.trace.json`, `comdirect-20041155.trace.json` and `consorsbank-76030080.trace.json`. The transfer recordings beside them (`*.transfer.trace.json`, and `dkb-12030000.transfer.cancelled.json`, cancelled at the payee check) are evidence for the bank pages and are not replayed.
+- `testbank/fixtures/replay/local/`: git ignores it. Live recordings (`scripts/try-bank.sh`, with `--transfer` for a payment, `--standing-orders` for the listings, `--standing-orders --change` or `--delete` for one change or delete) and failed runs (`<bank>-<BLZ>.failed-<time>.json`, kept beside the trace, never replacing it, not replayed) are here. A trace from a user, for example a diagnostic trace from an app, is never committed.
 - `fixtures/replay/stale/`: traces that went out of step; not replayed.
 
 ## Before committing a trace

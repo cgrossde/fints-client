@@ -105,11 +105,17 @@ impl Format {
     /// The format of binary data element `de` (counted from the segment
     /// header, which is 0) of a payment segment, if it holds a pain message:
     /// the order of HKCCS and HKIPZ (3), the report of HKIPS's answer HIIPS
-    /// (3) and of HIVPP (5). Other binary data of these segments (VOP-ID,
+    /// (3) and of HIVPP (5), the listed or changed order of the standing
+    /// order and scheduled transfer segments (3). Other binary data of these segments (VOP-ID,
     /// polling ID) is not shaped.
     pub(crate) fn pain(code: &str, de: usize) -> Option<Format> {
         match (code, de) {
-            ("HKCCS" | "HKIPZ" | "HIIPS", 3) | ("HIVPP", 5) => Some(Format::Pain),
+            (
+                "HKCCS" | "HKIPZ" | "HIIPS" | "HICDB" | "HKCDN" | "HKCDL" | "HICSB" | "HKCSA"
+                | "HKCSL",
+                3,
+            )
+            | ("HIVPP", 5) => Some(Format::Pain),
             _ => None,
         }
     }

@@ -8,9 +8,15 @@
 //! real banks with `examples/record_trace.rs` go next to it (see
 //! `testbank/README.md`).
 //!
+//! Traces named `*.standing.trace.json` (`scripts/try-bank.sh <BLZ>
+//! --standing-orders`) are replayed with `standing_run` instead, listing the
+//! accounts the recording listed.
+//!
 //! Traces named `*.transfer.trace.json` (`scripts/try-bank.sh <BLZ> --transfer`, one payment
-//! each) are not replayed: the replay runs the standard run, which sends no
-//! payment, so such a trace would only report differences.
+//! each), `*.standing-change.trace.json` and `*.standing-delete.trace.json`
+//! (`--standing-orders --change` / `--delete`) are not replayed: the replay
+//! runs the standard run, which sends no order, so such a trace would only
+//! report differences.
 
 #[path = "support/replay.rs"]
 mod support;
@@ -19,8 +25,8 @@ use fints_client::trace::Trace;
 use fints_client::{Pin, ProductId, UserId};
 use fints_client_testbank::Violation;
 use fints_client_testbank::replay::{
-    HttpReplay, Replay, RunReport, expect_comments, expect_path, expect_text, expected_violations,
-    standard_run,
+    HttpReplay, Replay, RunReport, StandingReport, expect_comments, expect_path, expect_text,
+    expected_violations, standard_run, standing_run,
 };
 use std::path::Path;
 use support::{SYNTHETIC, assert_account_notes, model, options, synthetic};
@@ -38,6 +44,63 @@ async fn replay(
         &UserId::new("replayuser1"),
         &Pin::new("replay-pin"),
         &options(),
+    )
+    .await;
+    (bank, report)
+}
+
+/// A trace of a run that sends an order: a transfer, or a change or delete
+/// of a listed order. The standard run sends none, so such a trace would
+/// only report differences.
+fn sends_orders(name: &str) -> bool {
+    [
+        ".transfer.trace.json",
+        ".standing-change.trace.json",
+        ".standing-delete.trace.json",
+    ]
+    .iter()
+    .any(|end| name.ends_with(end))
+}
+
+/// A trace of `examples/standing_orders.rs`
+/// (`scripts/try-bank.sh <BLZ> --standing-orders`).
+fn is_standing(path: &Path) -> bool {
+    path.file_name()
+        .and_then(|n| n.to_str())
+        .is_some_and(|n| n.ends_with(".standing.trace.json"))
+}
+
+/// Runs `standing_run` against the replay of `trace`, listing the accounts
+/// the recording listed: the aliases of its HKCDB and HKCSB exchanges.
+async fn replay_standing(
+    trace: Trace,
+) -> (
+    HttpReplay,
+    Result<StandingReport, fints_client_testbank::replay::RunError>,
+) {
+    let listed: Vec<usize> = trace
+        .summary()
+        .iter()
+        .filter(|s| {
+            s.jobs
+                .iter()
+                .any(|j| j.starts_with("HKCDB:") || j.starts_with("HKCSB:"))
+        })
+        .filter_map(|s| s.account.as_deref()?.strip_prefix('#')?.parse().ok())
+        .collect();
+    let bank = Replay::new(trace).serve().await;
+    let report = standing_run(
+        &bank.client(&ProductId::new("TEST-123")),
+        &UserId::new("replayuser1"),
+        &Pin::new("replay-pin"),
+        &options(),
+        |candidates| {
+            candidates
+                .iter()
+                .map(|(p, _)| *p)
+                .filter(|p| listed.contains(p))
+                .collect()
+        },
     )
     .await;
     (bank, report)
@@ -127,7 +190,13 @@ async fn check_trace(path: &Path, trace: Trace, bless: bool) -> Result<(), Strin
     };
     let summary = trace.summary();
     let jobs = summary.iter().filter(|s| !s.jobs.is_empty()).count();
-    let (bank, report) = replay(trace).await;
+    let (bank, report) = if is_standing(path) {
+        let (bank, report) = replay_standing(trace).await;
+        (bank, report.map(|_| ()))
+    } else {
+        let (bank, report) = replay(trace).await;
+        (bank, report.map(|_| ()))
+    };
     let actual = bank.violations();
     report.map_err(|e| format!("{label}: the run failed: {e}"))?;
     if bless {
@@ -219,7 +288,7 @@ fn fixture_traces() -> Vec<std::path::PathBuf> {
         .filter(|p| {
             p.file_name()
                 .and_then(|n| n.to_str())
-                .is_some_and(|n| n.ends_with(".trace.json") && !n.ends_with(".transfer.trace.json"))
+                .is_some_and(|n| n.ends_with(".trace.json") && !sends_orders(n))
         })
         .collect();
     paths.sort();

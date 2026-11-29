@@ -5,8 +5,13 @@
 #
 #   scripts/try-bank.sh <BLZ> [days]      test the bank with this bank code
 #   scripts/try-bank.sh <BLZ> --transfer  send ONE REAL TRANSFER and record it
+#   scripts/try-bank.sh <BLZ> --standing-orders
+#                                         list standing orders and scheduled transfers
+#   scripts/try-bank.sh <BLZ> --standing-orders --change | --delete
+#                                         change or delete ONE REAL listed order
 #   scripts/try-bank.sh <words>           search the bank directory by name or city
-#   scripts/try-bank.sh --dry-run         the test run against the local test bank
+#   scripts/try-bank.sh --dry-run [--standing-orders [--change | --delete]]
+#                                         the same run against the local test bank
 #
 # What a test run does: logs in (you confirm in your banking app or type a
 # TAN if the bank asks), reads balance and transactions of every account and
@@ -15,6 +20,19 @@
 #
 # The BLZ is characters 5 to 12 of a German IBAN. days (default 30) is how
 # far back transactions are read.
+#
+# --standing-orders (examples/standing_orders.rs) logs in and lists the
+# standing orders and scheduled transfers of the accounts you pick (default
+# all the bank offers it for); it only reads. A bank may ask a TAN for each
+# listing, two per account.
+#
+# --standing-orders --change or --delete CHANGES OR DELETES A REAL ORDER:
+# it lists the orders of one account, asks for one by number (S1, T1, ...),
+# for a change the new amount, purpose and date (only what the bank lets
+# change; Enter keeps the listed value; above 2.00 only with
+# FINTS_ALLOW_AMOUNT), shows what it sends and asks [y/N], runs the payee
+# check and TAN the bank asks for, and lists the account again. Use an order
+# you set up for the test, at least a day before.
 #
 # --transfer MOVES REAL MONEY (examples/transfer.rs): it is the only way to
 # record a transfer and the payee check. It asks for the payee name, IBAN,
@@ -38,15 +56,19 @@
 #
 # Result: testbank/fixtures/replay/local/<bank>-<BLZ>.trace.json (for example
 # dkb-12030000.trace.json; <bank> is a short name taken from the directory), or
-# <bank>-<BLZ>.transfer.trace.json for a transfer; git ignores the folder. A failed
-# run is kept beside it as <bank>-<BLZ>[.transfer].failed-<time>.json, a
-# transfer you cancelled as <bank>-<BLZ>.transfer.cancelled-<time>.json; the previous
-# trace stays. The replay tests skip failed runs and transfer traces.
+# <bank>-<BLZ>.standing.trace.json for the listings; a new run replaces them.
+# A run that sends an order keeps every trace, named with its time:
+# <bank>-<BLZ>-<time>.transfer.trace.json for a transfer,
+# <bank>-<BLZ>-<time>.standing-change.trace.json or .standing-delete.trace.json
+# for a change or delete. Git ignores the folder. A failed run is kept beside
+# it as <bank>-<BLZ>[.transfer].failed-<time>.json, a run you cancelled as
+# ...cancelled-<time>.json; the previous trace stays. The replay tests skip
+# failed runs and the traces of runs that send an order.
 
 set -euo pipefail
 
 usage() {
-    sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//' >&2
+    sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//' >&2
     exit 2
 }
 
@@ -59,18 +81,27 @@ directory_rows() {
     iconv -f ISO-8859-1 -t UTF-8 "$directory" | tr -d '\r'
 }
 
+# The test run against the local test bank; with $1 = standing, the
+# listings against its DKB profile (orders, app approval at login); with
+# $2 = change or delete, that run against the same profile, asking on the
+# terminal.
 dry_run() {
-    local port=47331 out=target/try-bank/dry-run.trace.json
+    local port=47331 out=target/try-bank/dry-run.trace.json edit=${2:-}
+    [[ ${1:-} != standing ]] || out=target/try-bank/dry-run.standing${edit:+-$edit}.trace.json
     if (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; then
         echo "Port $port is in use; stop the other fints-testbank first." >&2
         exit 1
     fi
     echo "Building the test bank and the recorder ..." >&2
     cargo build -q -p fints-client-testbank --bin fints-testbank
-    cargo build -q --features trace --example record_trace
+    cargo build -q --features trace --example record_trace --example standing_orders
     mkdir -p "$(dirname "$out")"
 
-    target/debug/fints-testbank --port "$port" >/dev/null 2>&1 &
+    if [[ ${1:-} == standing ]]; then
+        target/debug/fints-testbank --port "$port" --profile dkb >/dev/null 2>&1 &
+    else
+        target/debug/fints-testbank --port "$port" >/dev/null 2>&1 &
+    fi
     bank_pid=$!
     trap 'kill "${bank_pid:-}" 2>/dev/null || true' EXIT
     for _ in $(seq 1 50); do
@@ -79,12 +110,22 @@ dry_run() {
     done
 
     echo "Recording a dialog with the local test bank (synthetic data, no bank contact)" >&2
-    FINTS_URL="http://127.0.0.1:$port/fints" FINTS_BLZ=12345678 FINTS_USER=testuser1 \
-        FINTS_PIN=test-pin-1 FINTS_PRODUCT_ID=TEST-123 \
-        cargo run -q --features trace --example record_trace -- "$out" 30
+    if [[ ${1:-} == standing && -n $edit ]]; then
+        FINTS_URL="http://127.0.0.1:$port/fints" FINTS_BLZ=12345678 FINTS_USER=testuser002 \
+            FINTS_PIN=test-pin-2 FINTS_PRODUCT_ID=TEST-123 \
+            cargo run -q --features trace --example standing_orders -- "$out" "$edit"
+    elif [[ ${1:-} == standing ]]; then
+        FINTS_URL="http://127.0.0.1:$port/fints" FINTS_BLZ=12345678 FINTS_USER=testuser002 \
+            FINTS_PIN=test-pin-2 FINTS_PRODUCT_ID=TEST-123 \
+            cargo run -q --features trace --example standing_orders -- "$out" </dev/null
+    else
+        FINTS_URL="http://127.0.0.1:$port/fints" FINTS_BLZ=12345678 FINTS_USER=testuser1 \
+            FINTS_PIN=test-pin-1 FINTS_PRODUCT_ID=TEST-123 \
+            cargo run -q --features trace --example record_trace -- "$out" 30
+    fi
     echo >&2
     echo "Dry run done. The trace is $out" >&2
-    echo "A real bank works the same way: scripts/try-bank.sh <BLZ>" >&2
+    echo "A real bank works the same way: scripts/try-bank.sh <BLZ>${1:+ --standing-orders}${edit:+ --$edit}" >&2
 }
 
 ask() {
@@ -194,48 +235,67 @@ ask_order() {
 # the result as $2.trace.json, as $2.cancelled-<time>.json when the person
 # stopped a transfer, or as $2.failed-<time>.json when the run
 # failed. It records to a scratch name first, so a failed run never replaces
-# a good trace.
+# a good trace. With keep_each set, the trace is named with the run's time
+# (<bank>-<BLZ>-<time>.<kind>.trace.json), so no run replaces another. The
+# saved path is left in $saved.
 run_example() {
-    local example=$1 stem=$2 stamp tmp
+    local example=$1 stem=$2 stamp tmp base
     shift 2
     stamp=$(date +%Y%m%d-%H%M%S)
+    saved="$stem.trace.json"
+    if [[ -n ${keep_each:-} ]]; then
+        base=${stem##*/}
+        saved="${stem%/*}/${base%%.*}-$stamp.${base#*.}.trace.json"
+    fi
     tmp="$stem.recording-$stamp.json"
     log=$(mktemp)
     cargo run -q --features trace --example "$example" -- "$tmp" "$@" | tee "$log"
     [[ -f $tmp ]] || return 1
     if grep -q "^The run was cancelled" "$log"; then
         mv "$tmp" "$stem.cancelled-$stamp.json"
-        echo "Cancelled: kept as $stem.cancelled-$stamp.json; $stem.trace.json is unchanged." >&2
+        echo "Cancelled: kept as $stem.cancelled-$stamp.json; no trace replaced." >&2
         return 0
     fi
     if grep -q "^The run failed" "$log"; then
         mv "$tmp" "$stem.failed-$stamp.json"
-        echo "Run failed: kept as $stem.failed-$stamp.json; $stem.trace.json is unchanged." >&2
+        echo "Run failed: kept as $stem.failed-$stamp.json; no trace replaced." >&2
         return 1
     fi
-    mv "$tmp" "$stem.trace.json"
-    echo "Trace saved to $stem.trace.json" >&2
+    mv "$tmp" "$saved"
+    echo "Trace saved to $saved" >&2
 }
 
 transfer=
+standing=
+edit=
 args=()
 for arg in "$@"; do
-    if [[ $arg == --transfer ]]; then transfer=1; else args+=("$arg"); fi
+    case $arg in
+        --transfer) transfer=1 ;;
+        --standing-orders) standing=1 ;;
+        --change | --delete)
+            [[ -z $edit ]] || usage
+            edit=${arg#--}
+            ;;
+        *) args+=("$arg") ;;
+    esac
 done
+[[ -z $transfer || -z $standing ]] || usage
+[[ -z $edit || -n $standing ]] || usage
 set -- ${args[@]+"${args[@]}"}
 
 [[ $# -ge 1 ]] || usage
 case $1 in
     -h | --help) usage ;;
     --dry-run)
-        [[ -z $transfer ]] || usage
-        dry_run
+        [[ -z $transfer && $# -eq 1 ]] || usage
+        dry_run ${standing:+standing} $edit
         exit 0
         ;;
 esac
 
 if [[ ! $1 =~ ^[0-9]{8}$ ]]; then
-    [[ -z $transfer ]] || usage
+    [[ -z $transfer && -z $standing ]] || usage
     # Not a bank code: search the directory and stop.
     query=$*
     matches=$(directory_rows | awk -F';' -v q="$query" '
@@ -259,7 +319,7 @@ fi
 blz=$1
 days=${2:-30}
 [[ $days =~ ^[0-9]+$ && $# -le 2 ]] || usage
-[[ -z $transfer || $# -eq 1 ]] || usage
+[[ -z $transfer$standing || $# -eq 1 ]] || usage
 local_dir=testbank/fixtures/replay/local
 slug=
 
@@ -301,8 +361,86 @@ EOF
     ask_order
     echo "Sending $FINTS_AMOUNT EUR from BLZ $blz: REAL MONEY. Press Enter to go on, Ctrl-C to stop." >&2
     read -r
-    run_example transfer "$stem.transfer" || exit 1
+    keep_each=1 run_example transfer "$stem.transfer" || exit 1
     echo "Read the HIRMS texts of the trace before you share it: a bank may put a name there." >&2
+    exit 0
+fi
+
+if [[ -n $standing && -n $edit ]]; then
+    verb=CHANGES
+    [[ $edit == change ]] || verb=DELETES
+    cat >&2 <<EOF
+
+This logs in at the bank and $verb ONE REAL ORDER: a standing order or
+scheduled transfer of one of your accounts, picked by number from the
+listing. Use an order you set up for the test, at least a day before. A
+change asks for the new amount, purpose and date (only what the bank lets
+change); everything is shown, and nothing is sent before you answer y. You
+need a FinTS product ID (registration:
+https://www.fints.org/de/hersteller/produktregistrierung).
+
+The orders are shown on this terminal. The recording stays on this computer
+and is masked before it is written: no PIN, name, IBAN, amount or purpose
+reaches the file, yours or a payee's.
+
+EOF
+    read -r -p "Continue? [y/N] " answer
+    [[ $answer == [yY]* ]] || exit 0
+    # Build first, so a compile error shows before any credential is typed.
+    cargo build -q --features trace --example standing_orders
+    ask_credentials "$blz"
+    echo "Logging in at BLZ $blz; confirm in your banking app when asked" >&2
+    keep_each=1 run_example standing_orders "$stem.standing-$edit" "$edit" || exit 1
+    cat >&2 <<EOF
+
+Done.
+  Trace:   $saved (not replayed: it sends an order)
+  Summary: cargo run -q --features trace --example trace_summary -- $saved
+
+For a report, paste the summary and the "Facts for the report" block above:
+they hold no name, IBAN, amount or purpose. The order lines above them do.
+Read the HIRMS texts of the trace before you share it: a bank may put a name there.
+EOF
+    exit 0
+fi
+
+if [[ -n $standing ]]; then
+    cat >&2 <<EOF
+
+This logs in at the bank with your online-banking user ID and PIN, lists the
+standing orders and scheduled transfers of the accounts you pick, and ends
+the dialog. It sends, changes and deletes no order. The bank may ask a TAN
+for each listing. You need a FinTS product ID (registration:
+https://www.fints.org/de/hersteller/produktregistrierung).
+
+The orders are shown on this terminal. The recording stays on this computer
+and is masked before it is written: no PIN, name, IBAN, amount or purpose
+reaches the file, yours or a payee's.
+
+EOF
+    read -r -p "Continue? [y/N] " answer
+    [[ $answer == [yY]* ]] || exit 0
+    # Build first, so a compile error shows before any credential is typed.
+    cargo build -q --features trace --example standing_orders
+    ask_credentials "$blz"
+    echo "Listing at BLZ $blz; confirm in your banking app when asked" >&2
+    run_example standing_orders "$stem.standing" || exit 1
+    echo >&2
+    echo "Replaying the recording offline ..." >&2
+    if REPLAY_LOCAL=1 cargo test -q --test replay_test >/dev/null 2>&1; then
+        replay="replays clean"
+    else
+        replay="does NOT replay clean; see: REPLAY_LOCAL=1 cargo test --test replay_test"
+    fi
+    cat >&2 <<EOF
+
+Done.
+  Trace:   $stem.standing.trace.json ($replay)
+  Summary: cargo run -q --features trace --example trace_summary -- $stem.standing.trace.json
+
+For a report, paste the summary and the "Facts for the report" block above:
+they hold no name, IBAN, amount or purpose. The order lines above them do.
+EOF
     exit 0
 fi
 

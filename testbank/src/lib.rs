@@ -63,8 +63,9 @@ pub use fault::Fault;
 pub use http::HttpBank;
 pub use model::{
     Account, BankModel, Booking, CheckOrder, Customer, Delivery, InstantStatusModel, JobSpec,
-    LimitAnswer, LoginSca, Mt942Model, OnMatch, Payee, Payment, PaymentsModel, ResultAs, TanKind,
-    TanMethod, TanRule, VopModel, WrongTanEnd, WrongTanModel, date, iban_de,
+    LimitAnswer, ListedScheduledTransfer, ListedStandingOrder, LoginSca, Mt942Model, OnMatch,
+    Payee, Payment, PaymentsModel, ReqdExctnDt, ResultAs, StandingModel, TanKind, TanMethod,
+    TanRule, VopModel, WrongTanEnd, WrongTanModel, date, iban_de,
 };
 pub use request::{Request, Violation, latin1};
 pub use response::{Answer, Feedback, Reply};

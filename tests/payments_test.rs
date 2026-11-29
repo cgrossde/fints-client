@@ -640,7 +640,7 @@ async fn instant_3045_ends_with_instant_pending() {
 /// Freeze through JSON into a new client; returns the transfer ticket.
 fn round_trip(dialog: Dialog, handle: &BankHandle) -> (Dialog, PausedDialog) {
     let json = dialog.freeze().unwrap().to_json().unwrap();
-    assert!(json.contains("fints-client-paused/4"));
+    assert!(json.contains("fints-client-paused/5"));
     let paused = PausedDialog::from_json(&json).unwrap();
     let copy = PausedDialog::from_json(&json).unwrap();
     let m = handle.model();

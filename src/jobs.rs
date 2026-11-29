@@ -413,6 +413,10 @@ impl JobValue for Vec<SecurityHolding> {}
 impl JobValue for Vec<DepotTransaction> {}
 impl JobValue for TransferReceipt {}
 impl JobValue for InstantStatus {}
+impl JobValue for Listing<StandingOrder> {}
+impl JobValue for Listing<ScheduledTransfer> {}
+impl JobValue for OrderChanged {}
+impl JobValue for OrderDeleted {}
 
 mod sealed {
     use super::*;
@@ -427,6 +431,12 @@ mod sealed {
         DepotTransactions,
         Transfer,
         InstantStatus,
+        StandingOrders,
+        ScheduledTransfers,
+        /// A change of a listed order.
+        OrderChange,
+        /// A delete of a listed order.
+        OrderDelete,
     }
 
     /// A finished job's value, whatever the job.
@@ -438,6 +448,10 @@ mod sealed {
         DepotTransactions(Vec<DepotTransaction>),
         Transfer(TransferReceipt),
         InstantStatus(InstantStatus),
+        StandingOrders(Listing<StandingOrder>),
+        ScheduledTransfers(Listing<ScheduledTransfer>),
+        OrderChanged(OrderChanged),
+        OrderDeleted(OrderDeleted),
     }
 
     pub trait Sealed: Sized {
@@ -485,6 +499,10 @@ sealed_value! {
     Vec<DepotTransaction> => DepotTransactions, DepotTransactions;
     TransferReceipt => Transfer, Transfer;
     InstantStatus => InstantStatus, InstantStatus;
+    Listing<StandingOrder> => StandingOrders, StandingOrders;
+    Listing<ScheduledTransfer> => ScheduledTransfers, ScheduledTransfers;
+    OrderChanged => OrderChange, OrderChanged;
+    OrderDeleted => OrderDelete, OrderDeleted;
 }
 use sealed::{Job, Sealed, Value};
 
@@ -498,6 +516,17 @@ mod paused;
 pub use paused::{AnyResume, PAUSED_DIALOG_FORMAT, PausedDialog, PausedFormat, ResumeKind};
 mod instant_status;
 pub use instant_status::{InstantStatus, SepaOrderStatus, StatusSource, instant_status};
+mod standing_orders;
+pub use crate::standing::{
+    ChangeableFields, DeleteRules, ExecutionDay, Interval, LeadDays, Listing, NextExecution,
+    OrderChanged, OrderDeleted, OrderStatus, Payment, PaymentEdit, Schedule, ScheduledTransfer,
+    ScheduledTransferEdit, ScheduledTransferRules, StandingOrder, StandingOrderChangeRules,
+    StandingOrderEdit, StandingOrderRules, UnreadableOrder,
+};
+pub use standing_orders::{
+    change_scheduled_transfer, change_standing_order, delete_scheduled_transfer,
+    delete_standing_order, scheduled_transfers, standing_orders,
+};
 mod transfer;
 pub use transfer::{
     CheckedTransfer, Instant, InvalidReason, InvalidTransfer, PayeeOutcome, PayeeResult, SentAs,
@@ -632,7 +661,8 @@ enum JobInput {
         touchdown: Option<TouchdownPoint>,
         found: Vec<DepotTransaction>,
     },
-    /// HKCCS or HKIPZ with the payee check.
+    /// HKCCS or HKIPZ with the payee check; also a change (HKCSA, HKCDN)
+    /// or delete (HKCSL, HKCDL) of a listed order, which go the same way.
     Transfer(Box<PaymentJob>),
     /// HKIPS; `min_wait` (seconds) is HIIPSS "Mindestwartezeit".
     InstantStatus {
@@ -640,6 +670,20 @@ enum JobInput {
         descriptors: Vec<String>,
         order_id: String,
         min_wait: Option<u32>,
+    },
+    /// HKCDB; `found` holds the HICDB segments of the pages so far.
+    StandingOrders {
+        account: Account,
+        descriptors: Vec<String>,
+        touchdown: Option<TouchdownPoint>,
+        found: Vec<crate::codec::RawSegment>,
+    },
+    /// HKCSB; `found` holds the HICSB segments of the pages so far.
+    ScheduledTransfers {
+        account: Account,
+        descriptors: Vec<String>,
+        touchdown: Option<TouchdownPoint>,
+        found: Vec<crate::codec::RawSegment>,
     },
 }
 
@@ -688,8 +732,10 @@ impl JobInput {
             Self::Transactions { .. } => Job::Transactions,
             Self::Holdings { .. } => Job::Holdings,
             Self::DepotTransactions { .. } => Job::DepotTransactions,
-            Self::Transfer(_) => Job::Transfer,
+            Self::Transfer(p) => p.job(),
             Self::InstantStatus { .. } => Job::InstantStatus,
+            Self::StandingOrders { .. } => Job::StandingOrders,
+            Self::ScheduledTransfers { .. } => Job::ScheduledTransfers,
         }
     }
 
@@ -777,6 +823,34 @@ impl JobInput {
                 "HKIPS",
                 "HIIPS",
             ),
+            Self::StandingOrders {
+                account,
+                descriptors,
+                touchdown,
+                ..
+            } => (
+                Segment::StandingOrders {
+                    account: account.clone(),
+                    descriptors: descriptors.clone(),
+                    touchdown: touchdown.clone(),
+                },
+                "HKCDB",
+                "HICDB",
+            ),
+            Self::ScheduledTransfers {
+                account,
+                descriptors,
+                touchdown,
+                ..
+            } => (
+                Segment::ScheduledTransfers {
+                    account: account.clone(),
+                    descriptors: descriptors.clone(),
+                    touchdown: touchdown.clone(),
+                },
+                "HKCSB",
+                "HICSB",
+            ),
         })
     }
 
@@ -838,6 +912,18 @@ impl JobInput {
                 found.extend(parse_hiwdu(&response.segments));
                 (touchdown, next)
             }
+            Self::StandingOrders {
+                touchdown, found, ..
+            } => {
+                found.extend(response.find_segments("HICDB").into_iter().cloned());
+                (touchdown, next)
+            }
+            Self::ScheduledTransfers {
+                touchdown, found, ..
+            } => {
+                found.extend(response.find_segments("HICSB").into_iter().cloned());
+                (touchdown, next)
+            }
         };
         match more {
             Some(point) if current.as_ref() == Some(&point) => {
@@ -860,8 +946,14 @@ impl JobInput {
     }
 
     /// The job's value, once the last page is in. `response` is that page.
-    /// `booking_id` is the bank profile's rule for statements.
-    fn finish(self, response: &Response, booking_id: BookingIdSource) -> Result<Value> {
+    /// `booking_id` is the bank profile's rule for statements; `today`
+    /// dates a standing order's computed next execution.
+    fn finish(
+        self,
+        response: &Response,
+        booking_id: BookingIdSource,
+        today: Date,
+    ) -> Result<Value> {
         Ok(match self {
             Self::Open | Self::Transfer(_) => {
                 return Err(FinTSError::Internal("not a read order".into()));
@@ -892,6 +984,14 @@ impl JobInput {
             Self::DepotTransactions { found, .. } => Value::DepotTransactions(found),
             Self::InstantStatus { min_wait, .. } => {
                 Value::InstantStatus(instant_status::read(response, min_wait)?)
+            }
+            Self::StandingOrders { account, found, .. } => {
+                standing_orders::note_national_orders(response, "HKCDB");
+                Value::StandingOrders(standing_orders::read_standing(&account, &found, today))
+            }
+            Self::ScheduledTransfers { account, found, .. } => {
+                standing_orders::note_national_orders(response, "HKCSB");
+                Value::ScheduledTransfers(standing_orders::read_scheduled(&account, &found))
             }
         })
     }
@@ -974,6 +1074,9 @@ pub struct PendingJob {
     job: JobInput,
     /// Notices of the job's messages so far.
     notices: Vec<Notice>,
+    /// The order was already sent again after a TAN answer without its
+    /// data; a second such answer ends the job as complete (no entries).
+    resent: bool,
 }
 
 impl PendingJob {
@@ -1110,6 +1213,9 @@ pub enum Cancelled {
         end_to_end_id: String,
         message_id: String,
     },
+    /// A delete of a listed order went out and waits for its TAN: the
+    /// bank may still carry it out. List the orders before trying again.
+    DeleteSubmitted { order_id: String },
 }
 
 impl std::fmt::Debug for Dialog {
@@ -1949,6 +2055,7 @@ impl Dialog {
             wait,
             job,
             notices,
+            resent: false,
         }));
         outcome
     }
@@ -1964,14 +2071,20 @@ impl Dialog {
         self.ready()?;
         // Nothing from earlier calls belongs to this job.
         self.inner.take_notices();
-        self.send_order(job, notices).await
+        self.send_order(job, notices, false).await
     }
 
     /// Send the job's order (with HKTAN as `order_tan` decides, and the
     /// 9075 retry) and handle the answer: a challenge pauses the job, an
     /// error fails it, a page with more to come sends the next one, else
-    /// the job is done.
-    async fn send_order(&mut self, mut job: JobInput, mut notices: Vec<Notice>) -> Result<Outcome> {
+    /// the job is done. `resent`: the order goes again after a TAN answer
+    /// without its data.
+    async fn send_order(
+        &mut self,
+        mut job: JobInput,
+        mut notices: Vec<Notice>,
+        resent: bool,
+    ) -> Result<Outcome> {
         loop {
             let Some((segment, code, _)) = job.order() else {
                 return Err(FinTSError::Internal("the login is not an order".into()));
@@ -1981,7 +2094,11 @@ impl Dialog {
             let response = self.settle(&job, response)?;
             notices.extend(self.inner.take_notices());
             if let Some(challenge) = response.order_tan_challenge()? {
-                return Ok(self.pause(job, &challenge, notices));
+                let outcome = self.pause(job, &challenge, notices);
+                if let Phase::Paused(p) = &mut self.phase {
+                    p.resent = resent;
+                }
+                return Ok(outcome);
             }
             response.check_errors()?;
             if !job.absorb(
@@ -1990,7 +2107,7 @@ impl Dialog {
                 &mut notices,
             ) {
                 return Ok(Outcome::Done(
-                    job.finish(&response, self.booking_id)?,
+                    job.finish(&response, self.booking_id, self.inner.now().date())?,
                     notices,
                 ));
             }
@@ -2005,15 +2122,17 @@ impl Dialog {
             self.job_failed(&pending.job);
             return Err(e);
         }
-        // A transfer ends with the answer to its TAN: never resent.
+        // A transfer, change or delete ends with the answer to its TAN:
+        // never resent.
         if let JobInput::Transfer(p) = &pending.job {
-            let receipt = p.receipt(&response, self.inner.bank_params(), self.inner.now().date());
-            return Ok(Outcome::Done(Value::Transfer(receipt), pending.notices));
+            let value = p.value(&response, self.inner.bank_params(), self.inner.now().date());
+            return Ok(Outcome::Done(value, pending.notices));
         }
         self.inner.ingest(&response);
         let PendingJob {
             mut job,
             mut notices,
+            resent,
             ..
         } = pending;
         match job.order() {
@@ -2030,17 +2149,24 @@ impl Dialog {
                     &self.inner.bank_params().camt052_format(),
                     &mut notices,
                 ) {
-                    self.send_order(job, notices).await
+                    self.send_order(job, notices, false).await
                 } else {
                     Ok(Outcome::Done(
-                        job.finish(&response, self.booking_id)?,
+                        job.finish(&response, self.booking_id, self.inner.now().date())?,
                         notices,
                     ))
                 }
             }
+            // Sent again once already, and again no data and no 3010: the
+            // data is missing, not empty. Ending as an empty (or, on a
+            // later page, partial) result would misreport it, and asking
+            // again would ask the user for a TAN without end.
+            Some((_, code, data)) if resent => Err(FinTSError::InvalidResponse(format!(
+                "{code}: the bank confirmed the order twice without its {data} data or 3010"
+            ))),
             Some((_, code, data)) => {
                 info!("[FinTS] {code}: confirmation carried no {data}; sending the order again");
-                self.send_order(job, notices).await
+                self.send_order(job, notices, true).await
             }
         }
     }
@@ -2172,6 +2298,7 @@ mod tests {
     fn pending_job_round_trips_through_json() {
         let pending = PendingJob {
             ticket: Ticket::Task(TaskReference::new("TASK0001")),
+            resent: false,
             wait: Wait::Tan(TanChallenge {
                 challenge: ChallengeText::new("Bitte in der App freigeben"),
                 challenge_markup: false,

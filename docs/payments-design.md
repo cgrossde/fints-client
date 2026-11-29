@@ -204,6 +204,10 @@ The TAN must be given in the dialog that received the order (the task reference 
 - **Escaping:** written with `quick-xml`, so `&`, `<`, `'` are escaped by the writer; text is UTF-8 and declared so.
 - **Tests:** golden XML per version (standard and without BICs for each, instant for .09; `tests/fixtures/pain/`), a validation table, and namespace/descriptor choice per bank BPD (section 1). XSD validation is not run in CI (no schema dependency). The golden files validate with `xmllint --schema` against `pain.001.001.09_GBIC_5.xsd` and `pain.001.003.03.xsd` (`spec/pain/`, checked by hand 2026-11-17). Regenerate with `UPDATE_GOLDEN=1 cargo test -p fints-client --lib pain001` and validate again.
 
+`Pain001Input::execution_date` replaces the 1999-01-01 `ReqdExctnDt` when set (for a later change of a scheduled transfer); transfers leave it `None`.
+
+The reader of a listed order's pain.001 (`src/formats/pain001/listed.rs`, crate-private) takes one `PmtInf` with one `CdtTrfTxInf` in pain.001.001.09 or 001.003.03, the version from the document's namespace (a descriptor naming another version is logged), `ReqdExctnDt` as `<Dt>`, `<DtTm>` (its calendar day) or plain, `NOTPROVIDED` end-to-end ID as none, EUR only, `Ustrd` parts joined with nothing (else the text of `Strd`, marked as structured: such an order is not sent again, since the builder writes `Ustrd` only). See [standing-orders-design.md](standing-orders-design.md) section 5.
+
 ### 5.2 IBAN, BIC, charset (`src/formats/sepa.rs`)
 
 `Iban::parse` (country letters, 15..=34 alphanumerics, mod 97 = 1, spaces removed, upper-cased) and `Bic::parse` (8 or 11, `AAAA BB CC (DDD)`) are inherent methods on `types::Iban`/`Bic` and fail with `sepa::Invalid`, which implements `Error`. `is_sepa_text`, `is_sepa_reference` (no leading/trailing `/`, no `//`) and `transliterate` are public; the rest is crate-private. The account types keep their own constructors.
@@ -271,7 +275,7 @@ HKVOO/HIVOO/HIVOOS (opt-out) are not declared: opt-out is for bulk orders of non
 
 ## 8. Live test
 
-A human runs it. `examples/transfer.rs` (feature `trace`), run through `scripts/try-bank.sh <BLZ> --transfer`: credentials by hidden prompt (product ID from `.env`), never on the command line; payee name, IBAN, BIC (optional), amount (default `1.00`), purpose and instant choice by prompt; shows the VoP result and explanation and asks `confirm? [y/N]`; TAN by hidden prompt or "approve in the app, then press Enter" (honours `not_before`); prints the receipt; writes a masked trace to `testbank/fixtures/replay/local/<bank>-<BLZ>.transfer.trace.json` (git-ignored). Masking covers the pain.001 inside HKCCS/HKIPZ/HKVPP and the names, IBANs and pain.002 in HIVPP (`src/mask/`). The payee is your own account at another bank; the script refuses amounts above 1.00 unless `FINTS_ALLOW_AMOUNT` is set. From the repository root:
+A human runs it. `examples/transfer.rs` (feature `trace`), run through `scripts/try-bank.sh <BLZ> --transfer`: credentials by hidden prompt (product ID from `.env`), never on the command line; payee name, IBAN, BIC (optional), amount (default `1.00`), purpose and instant choice by prompt; shows the VoP result and explanation and asks `confirm? [y/N]`; TAN by hidden prompt or "approve in the app, then press Enter" (honours `not_before`); prints the receipt; writes a masked trace to `testbank/fixtures/replay/local/<bank>-<BLZ>-<time>.transfer.trace.json` (git-ignored). Masking covers the pain.001 inside HKCCS/HKIPZ/HKVPP and the names, IBANs and pain.002 in HIVPP (`src/mask/`). The payee is your own account at another bank; the script refuses amounts above 1.00 unless `FINTS_ALLOW_AMOUNT` is set. From the repository root:
 
 ```
 scripts/try-bank.sh <BLZ> --transfer   # characters 5 to 12 of the IBAN you send from

@@ -1,9 +1,10 @@
 //! # fints-client: a FinTS 3.0 PIN/TAN client
 //!
 //! FinTS (formerly HBCI) is the online-banking protocol of German banks.
-//! This crate reads balances, transactions and securities holdings, and
-//! sends SEPA and instant transfers with the payee name check
-//! (Verification of Payee).
+//! This crate reads balances, transactions and securities holdings, sends
+//! SEPA and instant transfers with the payee name check (Verification of
+//! Payee), and lists, changes and deletes standing orders and scheduled
+//! transfers.
 //!
 //! Banks answer only clients registered with the Deutsche Kreditwirtschaft:
 //! register your app at <https://www.fints.org/de/hersteller/produktregistrierung>
@@ -141,6 +142,7 @@ pub mod protocol;
 pub(crate) mod protocol;
 pub mod quirks;
 pub mod session;
+pub(crate) mod standing;
 #[cfg(feature = "trace")]
 pub mod trace;
 pub mod transport;

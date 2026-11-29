@@ -8,6 +8,16 @@ pub mod hibpa;
 pub mod hicaz;
 pub mod hicazs;
 pub mod hiccss;
+pub mod hicdb;
+pub mod hicdbs;
+pub mod hicdls;
+pub mod hicdn;
+pub mod hicdns;
+pub mod hicsa;
+pub mod hicsas;
+pub mod hicsb;
+pub mod hicsbs;
+pub mod hicsls;
 pub mod hiips;
 pub mod hiipss;
 pub mod hiipz;
@@ -34,6 +44,12 @@ pub mod hiwpd;
 pub mod hiwpds;
 pub mod hkcaz;
 pub mod hkccs;
+pub mod hkcdb;
+pub mod hkcdl;
+pub mod hkcdn;
+pub mod hkcsa;
+pub mod hkcsb;
+pub mod hkcsl;
 pub mod hkend;
 pub mod hkidn;
 pub mod hkips;
@@ -62,6 +78,16 @@ pub use hibpa::{HiBpa3, SupportedHbciVersions2, SupportedLanguages2};
 pub use hicaz::{BookedCamt1, HiCaz1};
 pub use hicazs::{CamtTurnoverParameters1, HiCazs1};
 pub use hiccss::HiCcss1;
+pub use hicdb::{HiCdb1, StandingOrderDetails3, Suspension3};
+pub use hicdbs::{HiCdbs1, StandingOrderListParameters1};
+pub use hicdls::{HiCdls1, StandingOrderDeleteParameters1};
+pub use hicdn::HiCdn1;
+pub use hicdns::{HiCdns1, StandingOrderChangeParameters1};
+pub use hicsa::HiCsa1;
+pub use hicsas::{HiCsas1, ScheduledChangeParameters1};
+pub use hicsb::HiCsb1;
+pub use hicsbs::{HiCsbs1, ScheduledListParameters1};
+pub use hicsls::{HiCsls1, ScheduledDeleteParameters1};
 pub use hiips::HiIps1;
 pub use hiipss::{HiIpss1, InstantStatusParameters1};
 pub use hiipz::{HiIpz1, HiIpz2};
@@ -95,6 +121,12 @@ pub use hiwpd::{HiWpd5, HiWpd6};
 pub use hiwpds::{DepotListParameters2, HiWpds5, HiWpds6};
 pub use hkcaz::{HkCaz1, SupportedCamtMessages1};
 pub use hkccs::HkCcs1;
+pub use hkcdb::HkCdb1;
+pub use hkcdl::HkCdl1;
+pub use hkcdn::HkCdn1;
+pub use hkcsa::HkCsa1;
+pub use hkcsb::HkCsb1;
+pub use hkcsl::HkCsl1;
 pub use hkend::HkEnd1;
 pub use hkidn::HkIdn2;
 pub use hkips::{HkIps1, SupportedPainMessages1};
@@ -194,6 +226,22 @@ pub(crate) mod testing {
             super::hkipz::SAMPLES,
             super::hkvpa::SAMPLES,
             super::hkvpp::SAMPLES,
+            super::hicdb::SAMPLES,
+            super::hicdbs::SAMPLES,
+            super::hicdls::SAMPLES,
+            super::hicdn::SAMPLES,
+            super::hicdns::SAMPLES,
+            super::hicsa::SAMPLES,
+            super::hicsas::SAMPLES,
+            super::hicsb::SAMPLES,
+            super::hicsbs::SAMPLES,
+            super::hicsls::SAMPLES,
+            super::hkcdb::SAMPLES,
+            super::hkcdl::SAMPLES,
+            super::hkcdn::SAMPLES,
+            super::hkcsa::SAMPLES,
+            super::hkcsb::SAMPLES,
+            super::hkcsl::SAMPLES,
         ]
         .concat()
     }

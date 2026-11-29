@@ -170,7 +170,8 @@ pub(crate) enum IdClass {
     PaymentInfoId,
     /// Mandate reference: `MndtId`, MT940 `MREF+`.
     Mandate,
-    /// Order ID of an instant payment (HKIPS, HIIPS, HIIPZ).
+    /// Order ID of an instant payment (HKIPS, HIIPS, HIIPZ), a standing
+    /// order or a scheduled transfer (HKCDB, HICDB, HICDN, HICSB, ...).
     OrderId,
     /// VOP-ID (HIVPP, HKVPA).
     VopId,

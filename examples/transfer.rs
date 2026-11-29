@@ -28,21 +28,22 @@
 //! The bank's own references (order ID, reference) are only reported.
 //! Review the file before committing it all the same.
 
-use std::io::{BufRead as _, Write as _};
 use std::sync::Arc;
 
 use fints_client::jobs::{
-    self, BankClient, Cancelled, Completed, Credentials, Dialog, Instant, JobValue, PayeeOutcome,
-    SentAs, Step, TanKind, Transfer, TransferReceipt, TransferStatus, VopResult,
+    self, BankClient, Credentials, Dialog, Instant, SentAs, Step, Transfer, TransferReceipt,
+    TransferStatus,
 };
 use fints_client::trace::outcome_label;
 use fints_client::transport::HttpTransport;
 use fints_client::{Account, BankConfig, Pin, ProductId, SessionState, UserId};
-use jiff::Timestamp;
 use rust_decimal::Decimal;
 
 mod common;
 use common::{recorder, review_unknown};
+#[path = "common/drive.rs"]
+mod drive;
+use drive::{ask, contains_value, describe, drive, registered_names, sleep_until};
 
 /// Largest amount without `FINTS_ALLOW_AMOUNT`.
 const CAP: Decimal = Decimal::from_parts(100, 0, 0, false, 2);
@@ -57,215 +58,11 @@ fn env_opt(name: &str) -> Option<String> {
     std::env::var(name).ok().filter(|v| !v.trim().is_empty())
 }
 
-/// Whether `text` holds `value`. A value of digits only (an account
-/// number) counts only where no digit touches it, so it is not found inside
-/// a longer number such as the message size in HNHBK.
-fn contains_value(text: &str, value: &str) -> bool {
-    if !value.bytes().all(|b| b.is_ascii_digit()) {
-        return text.contains(value);
-    }
-    let bytes = text.as_bytes();
-    text.match_indices(value).any(|(i, _)| {
-        let before = i.checked_sub(1).map(|j| bytes[j]);
-        let after = bytes.get(i + value.len()).copied();
-        !before.is_some_and(|b| b.is_ascii_digit()) && !after.is_some_and(|b| b.is_ascii_digit())
-    })
-}
-
-fn read_line() -> String {
-    let mut line = String::new();
-    let _ = std::io::stdin().lock().read_line(&mut line);
-    line.trim().to_string()
-}
-
-fn ask(prompt: &str) -> String {
-    eprint!("{prompt}");
-    let _ = std::io::stderr().flush();
-    read_line()
-}
-
-/// Reads a line without echo (`stty`), falling back to visible input when
-/// there is no terminal.
-fn ask_hidden(prompt: &str) -> String {
-    let hidden = std::process::Command::new("stty")
-        .arg("-echo")
-        .status()
-        .is_ok_and(|s| s.success());
-    let line = ask(prompt);
-    if hidden {
-        let _ = std::process::Command::new("stty").arg("echo").status();
-        eprintln!();
-    }
-    line
-}
-
-async fn sleep_until(at: Option<Timestamp>) {
-    if let Some(at) = at
-        && let Ok(wait) = std::time::Duration::try_from(at.duration_since(Timestamp::now()))
-    {
-        eprintln!("  waiting {} s as the bank asks", wait.as_secs() + 1);
-        tokio::time::sleep(wait).await;
-    }
-}
-
-fn describe(outcome: &PayeeOutcome) -> String {
-    match outcome {
-        PayeeOutcome::Match => "match".into(),
-        PayeeOutcome::CloseMatch { registered_name } => format!(
-            "close match; registered name: {}",
-            registered_name.as_deref().unwrap_or("(not given)")
-        ),
-        PayeeOutcome::NoMatch => "NO MATCH".into(),
-        PayeeOutcome::NotApplicable { reason } => format!(
-            "no check possible: {}",
-            reason.as_deref().unwrap_or("(no reason given)")
-        ),
-        PayeeOutcome::Pending => "still pending".into(),
-        PayeeOutcome::OtherId { id_name, outcome } => {
-            format!("checked against {id_name}: {}", describe(outcome))
-        }
-    }
-}
-
-fn show_vop(result: &VopResult) {
-    if result.payees.is_empty() {
-        eprintln!("  the bank reported no payee");
-    }
-    for p in &result.payees {
-        eprintln!(
-            "  payee {} (name sent: {}): {}",
-            p.iban,
-            p.requested_name,
-            describe(&p.outcome)
-        );
-    }
-    for note in &result.notes {
-        eprintln!("  note: {note}");
-    }
-}
-
-/// Registered names of a result: they are payee data too.
-fn registered_names(result: &VopResult, into: &mut Vec<(&'static str, String)>) {
-    fn walk(outcome: &PayeeOutcome, into: &mut Vec<(&'static str, String)>) {
-        match outcome {
-            PayeeOutcome::CloseMatch {
-                registered_name: Some(n),
-            } => into.push(("registered name", n.clone())),
-            PayeeOutcome::OtherId { id_name, outcome } => {
-                into.push(("other ID", id_name.clone()));
-                walk(outcome, into);
-            }
-            _ => {}
-        }
-    }
-    for p in &result.payees {
-        walk(&p.outcome, into);
-    }
-}
-
 /// Everything of the run that must not be in the trace.
 #[derive(Default)]
 struct Seen {
     secrets: Vec<(&'static str, String)>,
     references: Vec<(&'static str, String)>,
-}
-
-/// Answers every step until the job is done: typed TAN, app approval, payee
-/// check confirmation and polling. The library never sleeps or asks; this
-/// is the loop a caller writes.
-async fn drive<T: JobValue>(
-    dialog: &mut Dialog,
-    mut step: Step<T>,
-    seen: &mut Seen,
-) -> fints_client::Result<Option<Completed<T>>> {
-    loop {
-        step = match step {
-            Step::Done(done) => return Ok(Some(done)),
-            Step::VopPending(wait, resume) => {
-                eprintln!(
-                    "The payee check is not finished (poll {}).",
-                    wait.polls_done
-                );
-                sleep_until(wait.not_before).await;
-                dialog.poll(resume).await?
-            }
-            Step::NeedVopConfirmation(confirmation, resume) => {
-                eprintln!("\nThe payee check is not a clean match:");
-                show_vop(&confirmation.result);
-                registered_names(&confirmation.result, &mut seen.secrets);
-                if let Some(text) = &confirmation.explanation {
-                    eprintln!(
-                        "Bank's explanation{}:\n{text}",
-                        if confirmation.explanation_markup {
-                            " (with markup)"
-                        } else {
-                            ""
-                        }
-                    );
-                }
-                if let Some(until) = confirmation.valid_until {
-                    eprintln!("The check is valid until {until} (bank time).");
-                }
-                if ask("confirm? [y/N] ").eq_ignore_ascii_case("y") {
-                    dialog.confirm_vop(resume).await?
-                } else {
-                    match dialog.cancel(resume)? {
-                        Cancelled::NothingSent => {
-                            eprintln!("Cancelled; nothing was sent for execution.")
-                        }
-                        Cancelled::OrderSubmitted {
-                            end_to_end_id,
-                            message_id,
-                        } => eprintln!(
-                            "Cancelled, but the order is at the bank and may still execute: \
-                             check the account (end-to-end ID {end_to_end_id}, message ID {message_id})."
-                        ),
-                    }
-                    return Ok(None);
-                }
-            }
-            Step::NeedTan(challenge, resume) => {
-                // Once per challenge, not again on every app poll.
-                let repeat = challenge.rejected.is_some()
-                    || matches!(challenge.kind, TanKind::Decoupled { polls_done, .. } if polls_done > 0);
-                if let Some(check) = challenge.payee_check.as_ref().filter(|_| !repeat) {
-                    eprintln!("\nPayee check of this order:");
-                    show_vop(check);
-                    registered_names(check, &mut seen.secrets);
-                }
-                match challenge.kind {
-                    TanKind::Typed { .. } => {
-                        if let Some(r) = &challenge.rejected {
-                            eprintln!(
-                                "\nThe bank rejected the TAN: {} {}",
-                                r.code.code, r.code.text
-                            );
-                            if let Some(left) = r.attempts_left {
-                                eprintln!("Attempts left: {left}");
-                            }
-                        }
-                        eprintln!("\n{}", challenge.challenge);
-                        let tan = ask_hidden("TAN: ");
-                        dialog.submit_tan(resume, &tan).await?
-                    }
-                    TanKind::Decoupled {
-                        auto_polling_allowed,
-                        polls_done,
-                        ..
-                    } => {
-                        if polls_done == 0 {
-                            eprintln!("\nConfirm in your banking app: {}", challenge.challenge);
-                        }
-                        sleep_until(challenge.not_before).await;
-                        if auto_polling_allowed == Some(false) || polls_done == 0 {
-                            ask("Approved in the app? Press Enter to ask the bank: ");
-                        }
-                        dialog.poll(resume).await?
-                    }
-                }
-            }
-        };
-    }
 }
 
 fn print_receipt(r: &TransferReceipt) {
@@ -388,7 +185,7 @@ async fn flow(
     order: &Order,
     seen: &mut Seen,
 ) -> Res<()> {
-    let Some(opened) = drive(dialog, step, seen).await? else {
+    let Some(opened) = drive(dialog, step, &mut seen.secrets).await? else {
         return Err("login cancelled".into());
     };
     for acc in &opened.value.accounts {
@@ -428,7 +225,7 @@ async fn flow(
         order.amount, order.payee_name, order.payee_iban, order.instant
     );
     let step = jobs::transfer(dialog, &transfer).await?;
-    let Some(done) = drive(dialog, step, seen).await? else {
+    let Some(done) = drive(dialog, step, &mut seen.secrets).await? else {
         return Err("cancelled at the payee check".into());
     };
     let receipt = done.value;
@@ -458,7 +255,7 @@ async fn flow(
         for _ in 0..3 {
             sleep_until(again).await;
             let step = jobs::instant_status(dialog, &from, &receipt).await?;
-            let Some(done) = drive(dialog, step, seen).await? else {
+            let Some(done) = drive(dialog, step, &mut seen.secrets).await? else {
                 break;
             };
             println!("Instant status: {:?}", done.value.status);

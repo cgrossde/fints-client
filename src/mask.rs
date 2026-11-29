@@ -51,7 +51,8 @@
 //!   waits are kept.
 //! - Segments known to carry only protocol data (envelope, feedback,
 //!   parameter segments `HI…S`, HKEND, HKSYN, and HKVVB except its product registration, which is starred) are kept; feedback texts
-//!   have IBAN-like words masked (an alias in a trace). Every other segment is unknown and masked
+//!   have IBAN-like words and words of six or more digits (account numbers,
+//!   user IDs) masked (an alias in a trace). Every other segment is unknown and masked
 //!   completely except its header (better too much than too little); the
 //!   recorder can keep the ones a person has looked at (`hide_unknown`).
 //! - Input that does not tokenize is never shown: the log gets only a length.
@@ -441,9 +442,14 @@ fn scrub_ibans(text: &str, ids: Option<&Identities>) -> String {
         let iban_like = chars.len() >= 15
             && chars[..2].iter().all(char::is_ascii_uppercase)
             && chars[2..4].iter().all(char::is_ascii_digit);
+        // An account number, user or customer ID (live 2026-11-29,
+        // comdirect: a 9380 text quoting the user ID). A BLZ or a date
+        // written without dots goes too.
+        let number_like = chars.len() >= 6 && chars.iter().all(char::is_ascii_digit);
         match ids {
             Some(ids) if iban_like => out.push_str(&ids.text(IdClass::OtherIban, word)),
-            None if iban_like => out.extend(std::iter::repeat_n('*', chars.len())),
+            Some(ids) if number_like => out.push_str(&ids.text(IdClass::Account, word)),
+            None if iban_like || number_like => out.extend(std::iter::repeat_n('*', chars.len())),
             _ => out.push_str(word),
         }
         word.clear();
@@ -524,6 +530,12 @@ const ORDER: Parts = &[(&[], Id(IdClass::OrderId))];
 const IBAN: Parts = &[(&[], Id(IdClass::Iban))];
 const STARS: Parts = &[(&[], Star)];
 const DATE: Parts = &[(&[], Hide::Date)];
+/// Dauerauftragdetails (HICDB 5, HKCDN 6, HKCDL 6): first and last
+/// execution date; unit, interval and day stay.
+const ORDER_DETAILS: Parts = &[(&[0, 4], Hide::Date)];
+/// Aussetzung (HICDB 6): from, until; the deviating amount (value and
+/// currency of the flattened `btg`, 4 and 5) starred.
+const SUSPENSION: Parts = &[(&[1, 2], Hide::Date), (&[4, 5], Star)];
 /// Sicherheitsdatum und -uhrzeit (HNSHK 8, HNVSK 5): type, date, time.
 const SECURITY_DATE: Parts = &[(&[1], Hide::Date), (&[2], Hide::Time)];
 /// Gültigkeit der VOP-ID (HIVPP 2): date, time.
@@ -575,6 +587,22 @@ impl Policy {
             "HKIPS" if version == 1 => at(&[(1, KTI), (3, ORDER)]),
             "HIIPS" if version == 1 => at(&[(1, KTI), (4, ORDER)]),
             "HIIPZ" if version <= 2 => at(&[(1, ORDER)]),
+            // Standing orders and scheduled transfers
+            // (docs/standing-orders-design.md, section 6): the account, the
+            // order IDs, the dates of Dauerauftragdetails and Aussetzung and
+            // the touchdown point; the deviating amount of an Aussetzung is
+            // starred. The pain messages (3) are starred, or shaped in a
+            // trace.
+            "HKCDB" if version == 1 => at(&[(1, KTI), (3, ORDER), (5, STARS)]),
+            "HICDB" if version == 1 => {
+                at(&[(1, KTI), (4, ORDER), (5, ORDER_DETAILS), (6, SUSPENSION)])
+            }
+            "HKCDN" | "HKCDL" if version == 1 => {
+                at(&[(1, KTI), (4, DATE), (5, ORDER), (6, ORDER_DETAILS)])
+            }
+            "HKCSB" if version == 1 => at(&[(1, KTI), (3, DATE), (4, DATE), (6, STARS)]),
+            "HICSB" | "HKCSA" | "HKCSL" if version == 1 => at(&[(1, KTI), (4, ORDER)]),
+            "HICDN" | "HICSA" if version == 1 => at(&[(1, ORDER), (2, ORDER)]),
             // 4 Aufsetzpunkt.
             "HKVPP" if version == 1 => at(&[(4, STARS)]),
             "HKVPA" if version == 1 => Policy::Safe,

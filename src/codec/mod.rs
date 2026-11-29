@@ -50,7 +50,7 @@ pub use registry::{
 };
 pub use schema::{ElementKind, FieldSchema};
 pub use segment::{Segment, SegmentHeader, decode_segment, encode_segment, from_wire, to_wire};
-pub use types::{An, Bin, Btg, Code, Cur, Dat, Dig, Id, Jn, Num, Scalar, Tim, Wrt};
+pub use types::{An, Bin, Btg, Code, Cur, Dat, Dig, Id, Jn, Num, Scalar, Tim, Vdat, Wrt};
 
 /// Paths used by code that `fints-client-derive` generates. Not a stable API.
 #[doc(hidden)]

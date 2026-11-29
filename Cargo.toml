@@ -59,6 +59,10 @@ name = "transfer"
 required-features = ["trace"]
 
 [[example]]
+name = "standing_orders"
+required-features = ["trace"]
+
+[[example]]
 name = "trace_summary"
 required-features = ["trace"]
 

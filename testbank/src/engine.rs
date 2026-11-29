@@ -12,10 +12,10 @@ use fints_client::codec::defs::{
     AllowedOrder2, BalanceParameters1, BookedCamt1, CamtTurnoverParameters1, DepotListParameters2,
     HiBpa3, HiCaz1, HiCazs1, HiKaz5, HiKaz6, HiKaz7, HiKazs5, HiKazs6, HiKazs7, HiPins1, HiSal5,
     HiSal6, HiSal7, HiSal8, HiSals5, HiSals6, HiSals7, HiSals8, HiSyn4, HiTan5, HiTan6, HiTan7,
-    HiTans6, HiTans7, HiUpa4, HiUpd6, HiWpd5, HiWpd6, HiWpds5, HiWpds6, HkCaz1, HkEnd1, HkIdn2,
-    HkKaz5, HkKaz6, HkKaz7, HkSal5, HkSal6, HkSal7, HkSal8, HkSyn3, HkVvb3, HkWpd5, HkWpd6,
-    PinTanOrder1, PinTanParameters1, SupportedHbciVersions2, SupportedLanguages2, TanMethod6,
-    TanMethod7, TanParameters6, TanParameters7, TurnoverParameters2,
+    HiTans6, HiTans7, HiUpa4, HiUpd6, HiWpd5, HiWpd6, HiWpds5, HiWpds6, HkCaz1, HkCdb1, HkCsb1,
+    HkEnd1, HkIdn2, HkKaz5, HkKaz6, HkKaz7, HkSal5, HkSal6, HkSal7, HkSal8, HkSyn3, HkVvb3, HkWpd5,
+    HkWpd6, PinTanOrder1, PinTanParameters1, SupportedHbciVersions2, SupportedLanguages2,
+    TanMethod6, TanMethod7, TanParameters6, TanParameters7, TurnoverParameters2,
 };
 use fints_client::codec::{
     self, An, Bin, Code, Cur, Dat, Dig, Id, Jn, Num, ParsedSegment, RawSegment, Segment,
@@ -34,6 +34,7 @@ use crate::response::{self, Answer, Envelope, Feedback, Reply};
 use crate::statement;
 
 mod payments;
+mod standing;
 
 type Hook = Box<dyn FnMut(&Request, &RawSegment) -> Option<Answer> + Send>;
 type ClearTamper = Box<dyn FnMut(&Request, Vec<Vec<u8>>) -> Vec<Vec<u8>> + Send>;
@@ -645,9 +646,11 @@ impl State {
         }
 
         let tan = hktan(req);
-        if ["HKVPP", "HKVPA", "HKCCS", "HKIPZ", "HKIPS"]
-            .iter()
-            .any(|c| req.has(c))
+        if [
+            "HKVPP", "HKVPA", "HKCCS", "HKIPZ", "HKIPS", "HKCSA", "HKCSL", "HKCDN", "HKCDL",
+        ]
+        .iter()
+        .any(|c| req.has(c))
         {
             if !dialog.authenticated {
                 return Err("a payment segment before the dialog is authenticated".into());
@@ -739,10 +742,16 @@ impl State {
                     answers.push((t.number, answer));
                 }
                 (_, Some(t)) => {
-                    answers.push((header.number, execute(m, dialog, code, &raw)?));
+                    answers.push((
+                        header.number,
+                        execute(m, dialog, &self.payments, code, &raw)?,
+                    ));
                     answers.push((t.number, exemption(t.version)));
                 }
-                (_, None) => answers.push((header.number, execute(m, dialog, code, &raw)?)),
+                (_, None) => answers.push((
+                    header.number,
+                    execute(m, dialog, &self.payments, code, &raw)?,
+                )),
             }
         }
         Ok(answers)
@@ -1002,7 +1011,7 @@ fn continue_tan(
             answer.data.extend(order.data);
         }
         Some((code, raw)) => {
-            let order = execute(m, dialog, &code, &raw)?;
+            let order = execute(m, dialog, payments, &code, &raw)?;
             answer
                 .segment
                 .extend(order.segment.into_iter().filter(|f| f.code != "0020"));
@@ -1147,7 +1156,9 @@ fn order_account(job: &str, raw: &RawSegment) -> Result<Option<AccountRef>, Stri
         ("HKKAZ", 7) => AccountRef::kti(&decode::<HkKaz7>(raw)?.account),
         ("HKWPD", 5) => AccountRef::ktv(&decode::<HkWpd5>(raw)?.depot),
         ("HKWPD", 6) => AccountRef::ktv(&decode::<HkWpd6>(raw)?.depot),
-        ("HKSAL" | "HKKAZ" | "HKWPD" | "HKCAZ", v) => {
+        ("HKCDB", 1) => AccountRef::kti(&decode::<HkCdb1>(raw)?.account),
+        ("HKCSB", 1) => AccountRef::kti(&decode::<HkCsb1>(raw)?.account),
+        ("HKSAL" | "HKKAZ" | "HKWPD" | "HKCAZ" | "HKCDB" | "HKCSB", v) => {
             return Err(format!("{job} {v} has no answer in the test bank"));
         }
         _ => return Ok(None),
@@ -1185,6 +1196,7 @@ fn kti_of(m: &BankModel, a: &Account) -> Kti1 {
 fn execute(
     m: &BankModel,
     dialog: &mut DialogState,
+    done: &[Payment],
     job: &str,
     raw: &RawSegment,
 ) -> Result<Answer, String> {
@@ -1192,13 +1204,28 @@ fn execute(
     let Some(r) = order_account(job, raw)? else {
         return Err(format!("{job} has no answer in the test bank; add a hook"));
     };
+    let outside_upd = m
+        .standing
+        .as_ref()
+        .and_then(|s| s.outside_upd)
+        .filter(|_| matches!(job, "HKCDB" | "HKCSB"));
     let a = match checked_account(m, &r, job) {
         Ok(a) => a,
-        Err(refused) => return Ok(refused),
+        Err(refused) => {
+            return Ok(match outside_upd {
+                Some(text) => Answer::error(
+                    "9380",
+                    "Berechtigung reicht zur Ausfuehrung des Auftrags nicht aus.",
+                )
+                .with(Feedback::new("9380", text)),
+                None => refused,
+            });
+        }
     };
     match job {
         "HKSAL" => Ok(Answer::ok(vec![balance(m, a, version)])),
         "HKCAZ" => camt_transactions(m, a, &decode::<HkCaz1>(raw)?),
+        "HKCDB" | "HKCSB" => standing::list(m, dialog, done, a, job, raw),
         "HKKAZ" => {
             let touchdown = match version {
                 5 => decode::<HkKaz5>(raw)?.touchdown,
@@ -1758,6 +1785,9 @@ fn bpd(m: &BankModel) -> Vec<Reply> {
     }
     if let Some(p) = &m.payments {
         out.extend(payments::parameters(p));
+    }
+    if let Some(s) = &m.standing {
+        out.extend(standing::parameters(s));
     }
     let hkccs_formats = m
         .payments

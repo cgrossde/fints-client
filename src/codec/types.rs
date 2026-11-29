@@ -430,6 +430,66 @@ impl Scalar for Dat {
     }
 }
 
+/// `vdat`, virtual date (Formals B.4.2): `JJJJMMTT`, where every month
+/// may have 31 days (e.g. `20260431`, the execution date of a standing
+/// order on the 31st). Months 1 to 12, days 1 to 31.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct Vdat {
+    year: i16,
+    month: i8,
+    day: i8,
+}
+
+impl Vdat {
+    /// A real date as a virtual one.
+    pub fn new(date: Date) -> Result<Self, ErrorKind> {
+        Dat::new(date)?;
+        Ok(Vdat {
+            year: date.year(),
+            month: date.month(),
+            day: date.day(),
+        })
+    }
+
+    /// The calendar date: a day past the month's end becomes its last day.
+    pub fn clamped(self) -> Date {
+        let first = Date::new(self.year, self.month, 1).expect("checked on read");
+        let day = self.day.min(first.days_in_month());
+        Date::new(self.year, self.month, day).expect("day within the month")
+    }
+
+    /// The day as written, 1 to 31.
+    pub fn day(self) -> i8 {
+        self.day
+    }
+}
+
+impl Scalar for Vdat {
+    const FORMAT: &'static str = "vdat";
+
+    fn from_wire(de: &DataElement) -> Result<Self, ErrorKind> {
+        let s = text(de)?;
+        let y = s.get(0..4).and_then(|y| fixed_digits(y, 4));
+        let m = s.get(4..6).and_then(|m| fixed_digits(m, 2));
+        let d = s.get(6..8).and_then(|d| fixed_digits(d, 2));
+        match (s.len(), y, m, d) {
+            (8, Some(y), Some(m @ 1..=12), Some(d @ 1..=31)) => Ok(Vdat {
+                year: y as i16,
+                month: m as i8,
+                day: d as i8,
+            }),
+            _ => Err(ErrorKind::InvalidDate),
+        }
+    }
+
+    fn to_wire(&self) -> Result<DataElement, ErrorKind> {
+        Ok(DataElement::Text(format!(
+            "{:04}{:02}{:02}",
+            self.year, self.month, self.day
+        )))
+    }
+}
+
 /// `tim`, time (Formals B.4.2): `hhmmss` (ISO 8601), a valid local time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Tim(Time);
@@ -632,7 +692,7 @@ impl Scalar for Bin {
     }
 }
 
-scalar_element!(An, Id, Code, Num, Dig, Jn, Dat, Tim, Cur, Wrt, Bin);
+scalar_element!(An, Id, Code, Num, Dig, Jn, Dat, Vdat, Tim, Cur, Wrt, Bin);
 
 /// `btg`, amount (Messages B.1 "Betrag"): value and currency, the group
 /// `4567,89:EUR` (Formals H.2.1).
@@ -674,6 +734,25 @@ mod tests {
         max: None,
         len: Some(12),
     };
+
+    #[test]
+    fn vdat_allows_a_31st_in_every_month() {
+        let v = decode::<Vdat>(&[de("20270431")], Rules::NONE).unwrap();
+        assert_eq!(
+            (v.day(), v.clamped()),
+            (31, Date::new(2027, 4, 30).unwrap())
+        );
+        let feb = decode::<Vdat>(&[de("20270231")], Rules::NONE).unwrap();
+        assert_eq!(feb.clamped(), Date::new(2027, 2, 28).unwrap());
+        assert_eq!(encode(&feb, Rules::NONE).unwrap(), [de("20270231")]);
+        for bad in ["20271301", "20270100", "20270132", "2027011", "2027-1-1"] {
+            assert_eq!(
+                kind::<Vdat>(bad, Rules::NONE),
+                ErrorKind::InvalidDate,
+                "{bad}"
+            );
+        }
+    }
 
     #[test]
     fn an_rules() {

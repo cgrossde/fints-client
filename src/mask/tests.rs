@@ -151,6 +151,17 @@ fn feedback_texts_lose_iban_like_words_only() {
 }
 
 #[test]
+fn feedback_texts_lose_long_numbers() {
+    // A bank quoting the user ID or an account number in a return text.
+    let out = masked(
+        "HIRMS:3:2:3+9380::Auftragstyp ohne Girokonto ?'12345678?' nicht zulaessig+3040::Seite 12 von 99'",
+    );
+    assert_hidden(&out, &["12345678"]);
+    assert!(out.contains("Girokonto ?'********?' nicht"), "{out}");
+    assert!(out.contains("Seite 12 von 99"), "{out}");
+}
+
+#[test]
 fn parameter_segments_and_envelope_are_kept() {
     let src = "HIBPA:3:3:3+1+280:37040044+Testbank+1+1+300'HITANS:4:7:3+1+1+1+N:N:1:HHD'HISALS:5:7:3+1+1+1+N'";
     assert_eq!(masked(src), src);
@@ -386,6 +397,64 @@ fn instant_order_ids_are_masked() {
     assert_hidden(&out, PAIN_SECRETS);
     assert!(out.contains("+**********+4+5'"), "{out}");
     assert!(out.contains("HIIPZ:5:2:3+**********+4+2'"), "{out}");
+}
+
+#[test]
+fn standing_orders_hide_account_ids_dates_and_pain() {
+    let msg = format!(
+        "HKCDB:3:1+{IBAN}:COBADEFFXXX:::+{URN}+DA-4711++TD-4711'\
+         HICDB:4:1:3+{IBAN}:COBADEFFXXX:::+{URN}+{}+DA-4711+20270115:M:1:15:20281215+N:20270601:20270901::12,5:EUR+J++J'\
+         HKCSB:5:1+{IBAN}:COBADEFFXXX:::+{URN}+20270101+20271231++TD-4711'\
+         HICSB:6:1:5+{IBAN}:COBADEFFXXX:::+{URN}+{}+TU-4711+J+N'\
+         HICDN:7:1:3+DA-4712+DA-4711'",
+        binary(&pain001()),
+        binary(&pain001())
+    );
+    let p = ids().with_days(-10);
+    for out in [masked(&msg), traced(&msg, &p)] {
+        assert_hidden(&out, PAIN_SECRETS);
+        assert_hidden(
+            &out,
+            &[IBAN, "DA-4711", "DA-4712", "TU-4711", "TD-4711", "12,5"],
+        );
+        assert!(out.contains("pain.001.001.09"), "descriptor is kept: {out}");
+        assert!(
+            out.contains(":M:1:15:"),
+            "unit, interval and day stay: {out}"
+        );
+        assert!(out.contains("+J++J'"), "flags stay: {out}");
+        assert!(out.contains("+J+N'"), "flags stay: {out}");
+    }
+    let out = traced(&msg, &p);
+    let shifted = |d: &str| crate::mask::dates::shift_text(d, p.days());
+    for date in ["20270115", "20281215", "20270601", "20270901", "20271231"] {
+        assert!(!out.contains(date), "{date} moved: {out}");
+        assert!(out.contains(&shifted(date)), "{date}: {out}");
+    }
+    let order = p.text(IdClass::OrderId, "DA-4711");
+    assert_eq!(
+        out.matches(&order).count(),
+        3,
+        "same order, same pseudonym: {out}"
+    );
+}
+
+#[test]
+fn standing_order_changes_and_deletes_are_masked() {
+    let msg = format!(
+        "HKCDN:3:1+{IBAN}:COBADEFFXXX:::+{URN}+{}++DA-4711+20270115:M:1:15'\
+         HKCDL:4:1+{IBAN}:COBADEFFXXX:::+{URN}+{}++DA-4711+20270115:M:1:15'\
+         HKCSA:5:1+{IBAN}:COBADEFFXXX:::+{URN}+{}+TU-4711'\
+         HKCSL:6:1+{IBAN}:COBADEFFXXX:::+++TU-4711'\
+         HICSA:7:1:5+TU-4712+TU-4711'",
+        binary(&pain001()),
+        binary(&pain001()),
+        binary(&pain001())
+    );
+    for out in [masked(&msg), traced(&msg, &ids())] {
+        assert_hidden(&out, PAIN_SECRETS);
+        assert_hidden(&out, &[IBAN, "DA-4711", "TU-4711", "TU-4712"]);
+    }
 }
 
 #[test]

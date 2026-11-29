@@ -1,4 +1,4 @@
-//! Freeze and thaw (`fints-client-paused/4`) against the synthetic test
+//! Freeze and thaw (`fints-client-paused/5`) against the synthetic test
 //! bank in-process: every dialog goes through JSON into a fresh
 //! `BankClient` and continues with the same dialog ID and the next message
 //! number (the test bank checks both). All data is synthetic.

@@ -20,6 +20,7 @@ This folder describes what fints-client does today and why it is built this way;
 | [jobs-step-design.md](jobs-step-design.md) | `Step<T>`, resume handles, TAN and wrong-TAN handling, paging |
 | [session-state-design.md](session-state-design.md) | `SessionState` between dialogs, `PausedDialog` inside one |
 | [payments-design.md](payments-design.md) | Transfers, instant transfers and the payee check |
+| [standing-orders-design.md](standing-orders-design.md) | Standing orders and scheduled transfers: listing, change and delete (built), creating (sketched) |
 | [return-codes-design.md](return-codes-design.md) | From bank return codes to typed errors and notices |
 
 ## 3. Work on a layer

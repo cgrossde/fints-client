@@ -75,3 +75,23 @@ Bank code 12030000, server `https://fints.dkb.de/fints`, BIC `BYLADEM1001`.
 - Payee check (HIVPPS): delivery `Complete`, plain explanation text, result as pain.002.001.10 (URN), required for 14 orders including HKCCS and HKIPZ.
 - TAN method: decoupled (`DKB App`); the confirmation of a payment is polled with HKTAN.
 - Offline model: `profiles::dkb()` (`vpa_answer` 0010); test `dkb_close_match_confirms_then_decoupled_tan` in `tests/payments_test.rs`.
+
+## Standing orders and scheduled transfers (live 2026-11-29 listing, 2026-12-01 change and delete)
+
+- HKCDB 1 and HKCSB 1 on all four current accounts: the UPD lists both, and both are answered. Seven standing orders on two accounts and one scheduled transfer, each listing on one page: no 3040, no 3041. An account without orders gets `3010`.
+- **No TAN.** HIPINS says `J`, so HKTAN (process 4) goes with each listing, and DKB answers `3076` with no challenge. Profile: `TanRule::AsHipins`. Only the login asked for an app approval.
+- Answered in **pain.001.001.09**, as the descriptor and the document namespace, when asked for it. HISPAS also lists .03, which the client does not ask for.
+- **The first-date element holds the next execution.** Every order's "erste Ausführung" lay ahead (December 2026 to March 2027), also for orders that have run for years. `ReqdExctnDt` is present as `<Dt>` but holds no future date: 1999-01-01 or a past date (the masked trace does not tell which; **unverified**). So the next date is computed from the schedule, and for these orders it equals the first date. For a scheduled transfer, `ReqdExctnDt` is its execution date.
+- No changeable, suspendable or deletable flags (HICDB 1 elements 7 to 9 empty). The bank's rules come from HICDNS/HICDLS only. Order IDs are UUIDs (36 characters).
+- A scheduled transfer made in web banking for the run is listed. The listed standing orders already existed; where they were made is not known. A standing order made in web banking or the app, and app-made orders of either kind, are **unverified**.
+- The scheduled transfer made for the listing run was deleted in web banking afterwards.
+
+Change and delete (live 2026-12-01, one 1.00 EUR standing order and one scheduled transfer made in web banking the day before, on one current account):
+
+- **Change, amount only.** HKCSA 1 and HKCDN 1, each in `HKVPP:1 + order + HKTAN(4, order)`. The payee was as listed, and DKB answered HKVPP with `3091` "VOP-Ausführungsauftrag nicht benötigt" and no result. HKTAN got `3955` and `0030` in the same answer, so there was no payee confirmation and no HKVPA. After the release in the app, HKTAN(S) got `0010` "Auftrag entgegengenommen". There was no new order ID.
+- **HKCDN** went out with the listed details: the first date was the listed next execution, unchanged, and the pain.001 carried `ReqdExctnDt` 1999-01-01. DKB took it, and the order was listed again a few minutes later, before its delete. For the scheduled transfer, web banking and a later listing showed 1.01 EUR with the date unchanged. For the standing order, the schedule after the change was not compared (**unverified**).
+- **A changed order drops out of the listing for a while.** A listing in the same dialog, right after the change, no longer had the changed order: HKCSB answered `3010`, and HKCDB omitted the order. A listing a few minutes later showed it again with the new amount. So a client compares a change with a later listing, not one in the same dialog.
+- **Delete without order data.** HKCDL 1 and HKCSL 1 went out with the order ID only (HICDLS and HICSLS `N`). DKB answered `0020` "Auftrag ausgeführt" and HKTAN `3076`: no TAN, although HIPINS says `J`. The order was gone from the next listing in the same dialog.
+- No 9010 or 9210 was seen. Orders without changeable or deletable flags could be changed and deleted.
+- Offline model: `profiles::dkb()` (`payee_check_skipped_when_unchanged`, HKCDL and HKCSL `TanRule::Exempt`). Tests: `dkb_changes_a_scheduled_transfer_with_payee_check_and_tan`, `dkb_changes_a_standing_order_amount` and `delete_scheduled_transfer_without_and_with_order_data` in `tests/standing_orders_test.rs`.
+- **Unverified:** a change of the payee, the schedule or the dates; a change inside the lead time; an order whose next execution is today or past (open question 11); app-made orders.

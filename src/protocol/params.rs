@@ -28,6 +28,10 @@ use crate::codec::defs::{AccountLimit2, AllowedOrder2, HiBpa3, HiUpa4, PinTanPar
 use crate::codec::{Code, CodecError, ErrorKind, Num, RawSegment, TypedSegment};
 use crate::segments::Order;
 use crate::segments::read::{self, ParamsHeader};
+use crate::standing::{
+    self, DeleteRules, LeadDays, OrderListParams, ScheduledDeleteParams, ScheduledTransferRules,
+    StandingOrderChangeRules, StandingOrderDeleteParams, StandingOrderRules,
+};
 use crate::types::{
     AccountClass, AccountKey, Bic, Blz, Currency, Iban, SegmentType, SepaAccount, TanMethod,
 };
@@ -293,6 +297,18 @@ pub enum JobDetail {
     InstantStatus(InstantStatusParams),
     /// HIVPPS 1.
     Vop(VopParams),
+    /// HICDBS 1.
+    StandingOrderList(OrderListParams),
+    /// HICDNS 1.
+    StandingOrderChange(StandingOrderChangeRules),
+    /// HICDLS 1.
+    StandingOrderDelete(StandingOrderDeleteParams),
+    /// HICSBS 1.
+    ScheduledList(OrderListParams),
+    /// HICSAS 1: the window for a changed execution date.
+    ScheduledChange(LeadDays),
+    /// HICSLS 1.
+    ScheduledDelete(ScheduledDeleteParams),
     /// Read header-only: the version has no definition, or the definition
     /// rejected it (then it is also in [`Bpd::unparsed`]).
     Raw(RawSegment),
@@ -768,6 +784,36 @@ impl Bpd {
                 });
                 job_version(head!(s), detail)
             }
+            T::HiCdbs1(s) => {
+                let detail = D::StandingOrderList(OrderListParams {
+                    max_entries_allowed: s.parameters.max_entries_allowed.value(),
+                    period_allowed: false,
+                });
+                job_version(head!(s), detail)
+            }
+            T::HiCdns1(s) => {
+                let detail = D::StandingOrderChange(standing::change_rules(&s.parameters));
+                job_version(head!(s), detail)
+            }
+            T::HiCdls1(s) => {
+                let detail = D::StandingOrderDelete(standing::standing_delete(&s.parameters));
+                job_version(head!(s), detail)
+            }
+            T::HiCsbs1(s) => {
+                let detail = D::ScheduledList(OrderListParams {
+                    max_entries_allowed: s.parameters.max_entries_allowed.value(),
+                    period_allowed: s.parameters.period_allowed.value(),
+                });
+                job_version(head!(s), detail)
+            }
+            T::HiCsas1(s) => {
+                let detail = D::ScheduledChange(standing::scheduled_change(&s.parameters));
+                job_version(head!(s), detail)
+            }
+            T::HiCsls1(s) => {
+                let detail = D::ScheduledDelete(standing::scheduled_delete(&s.parameters));
+                job_version(head!(s), detail)
+            }
             T::HiWpds5(s) => job_version(head_pre_fints!(s), holdings(&s.parameters)),
             T::HiWpds6(s) => job_version(head!(s), holdings(&s.parameters)),
             _ => return None,
@@ -853,7 +899,8 @@ impl Bpd {
     /// The pain.001 formats (schema URNs or file names) the bank accepts for
     /// `order`: the HIIPZS or HIIPSS formats of the highest version for the
     /// instant orders, else (and when the instant parameters name none) the
-    /// HISPAS formats; the HISPAS formats for [`Order::Transfer`]. Empty for
+    /// HISPAS formats; the HISPAS formats for [`Order::Transfer`] and the
+    /// listings ([`Order::StandingOrders`], [`Order::ScheduledTransfers`]). Empty for
     /// an order that carries no pain message, or without a readable
     /// HISPAS.
     pub fn sepa_formats(&self, order: Order) -> &[String] {
@@ -862,7 +909,7 @@ impl Bpd {
             Order::InstantStatus => self
                 .instant_status_params()
                 .map_or(&[], |p| p.formats.as_slice()),
-            Order::Transfer => &[],
+            Order::Transfer | Order::StandingOrders | Order::ScheduledTransfers => &[],
             _ => return &[],
         };
         if own.is_empty() {
@@ -904,6 +951,65 @@ impl Bpd {
                 JobDetail::InstantStatus(p) => Some(p),
                 _ => None,
             })
+    }
+
+    /// The detail of the highest version of job `code` that `pick` reads.
+    fn detail<'a, T>(&'a self, code: &str, pick: impl Fn(&'a JobDetail) -> Option<T>) -> Option<T> {
+        self.job(code)?
+            .versions
+            .values()
+            .rev()
+            .find_map(|j| pick(&j.detail))
+    }
+
+    /// What the bank allows with standing orders: `None` without HICDBS.
+    /// The change and delete rules are those of the highest readable
+    /// HICDNS and HICDLS version.
+    pub fn standing_order_rules(&self) -> Option<StandingOrderRules> {
+        self.job("HKCDB")?;
+        Some(StandingOrderRules {
+            change: self.detail("HKCDN", |d| match d {
+                JobDetail::StandingOrderChange(r) => Some(r.clone()),
+                _ => None,
+            }),
+            delete: self.detail("HKCDL", |d| match d {
+                JobDetail::StandingOrderDelete(p) => Some(DeleteRules {
+                    lead_days: Some(p.lead_days),
+                }),
+                _ => None,
+            }),
+        })
+    }
+
+    /// What the bank allows with scheduled transfers: `None` without
+    /// HICSBS.
+    pub fn scheduled_transfer_rules(&self) -> Option<ScheduledTransferRules> {
+        self.job("HKCSB")?;
+        Some(ScheduledTransferRules {
+            change: self.detail("HKCSA", |d| match d {
+                JobDetail::ScheduledChange(l) => Some(*l),
+                _ => None,
+            }),
+            delete: self.job("HKCSL").is_some(),
+        })
+    }
+
+    /// HICDLS of the highest readable version: whether a delete of a
+    /// standing order must carry the order data.
+    pub fn standing_delete_params(&self) -> Option<StandingOrderDeleteParams> {
+        self.detail("HKCDL", |d| match d {
+            JobDetail::StandingOrderDelete(p) => Some(*p),
+            _ => None,
+        })
+    }
+
+    /// HICSLS of the highest readable version: whether a delete of a
+    /// scheduled transfer must carry the order data.
+    pub fn scheduled_delete_params(&self) -> Option<ScheduledDeleteParams> {
+        self.detail("HKCSL", |d| match d {
+            JobDetail::ScheduledDelete(p) => Some(*p),
+            _ => None,
+        })
     }
 
     /// The camt formats of the highest HICAZS version; empty without one.
@@ -1727,6 +1833,110 @@ mod tests {
                 .unwrap()
                 .contains("max_entries_allowed")
         );
+    }
+
+    /// The BPD of a committed trace (the answer that carries HIBPA).
+    #[cfg(repo_checkout)]
+    fn trace_bpd(file: &str) -> Bpd {
+        let path = format!(
+            "{}/testbank/fixtures/replay/{file}",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        let json: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let wire: Vec<&str> = json["exchanges"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|e| e["response"].as_array().unwrap())
+            .find(|r| r.iter().any(|s| s.as_str().unwrap().starts_with("HIBPA:")))
+            .unwrap()
+            .iter()
+            .map(|s| s.as_str().unwrap())
+            .filter(|s| s.starts_with("HI"))
+            .collect();
+        Bpd::from_segments(&segs(&wire)).unwrap()
+    }
+
+    /// Standing order and scheduled transfer rules from the three recorded
+    /// BPDs (docs/standing-orders-design.md, section 1).
+    #[test]
+    #[cfg(repo_checkout)]
+    fn standing_order_rules_of_the_recorded_banks() {
+        use crate::standing::{ChangeableFields, ExecutionDay};
+        use jiff::civil::Weekday;
+        let days: Vec<ExecutionDay> = (1..=30).map(ExecutionDay::Day).collect();
+
+        let dkb = trace_bpd("dkb-12030000.trace.json");
+        let r = dkb.standing_order_rules().unwrap();
+        let c = r.change.unwrap();
+        assert_eq!(
+            c.fields,
+            ChangeableFields {
+                payee_account: false,
+                payee_name: false,
+                amount: true,
+                purpose: true,
+                first_execution: true,
+                unit: true,
+                interval: true,
+                day: true,
+                last_execution: true,
+            }
+        );
+        assert_eq!(c.lead_days, LeadDays { min: 0, max: 30 });
+        assert_eq!(c.months, [1, 2, 3, 6, 12]);
+        assert_eq!(c.month_days, days);
+        assert!(c.weeks.is_empty() && c.week_days.is_empty());
+        assert_eq!(
+            r.delete.unwrap().lead_days,
+            Some(LeadDays { min: 1, max: 30 })
+        );
+        let s = dkb.scheduled_transfer_rules().unwrap();
+        assert_eq!(s.change, Some(LeadDays { min: 1, max: 360 }));
+        assert!(s.delete);
+        assert!(matches!(
+            dkb.job("HKCSL").unwrap().versions[&1].detail,
+            JobDetail::ScheduledDelete(ScheduledDeleteParams {
+                order_data_required: false
+            })
+        ));
+
+        let comdirect = trace_bpd("comdirect-20041155.trace.json");
+        let c = comdirect.standing_order_rules().unwrap().change.unwrap();
+        assert!(c.fields.payee_account && c.fields.payee_name && c.fields.last_execution);
+        assert_eq!(c.lead_days, LeadDays { min: 1, max: 365 });
+        assert_eq!(c.month_days, days);
+        assert_eq!(c.weeks, [1]);
+        assert_eq!(
+            c.week_days,
+            [
+                Weekday::Monday,
+                Weekday::Tuesday,
+                Weekday::Wednesday,
+                Weekday::Thursday,
+                Weekday::Friday
+            ]
+        );
+        let s = comdirect.scheduled_transfer_rules().unwrap();
+        assert_eq!(s.change, Some(LeadDays { min: 1, max: 365 }));
+        assert!(matches!(
+            comdirect.job("HKCSL").unwrap().versions[&1].detail,
+            JobDetail::ScheduledDelete(ScheduledDeleteParams {
+                order_data_required: true
+            })
+        ));
+        assert!(matches!(
+            comdirect.job("HKCDB").unwrap().versions[&1].detail,
+            JobDetail::StandingOrderList(OrderListParams {
+                max_entries_allowed: false,
+                ..
+            })
+        ));
+
+        let consors = trace_bpd("consorsbank-76030080.trace.json");
+        assert_eq!(consors.standing_order_rules(), None);
+        assert_eq!(consors.scheduled_transfer_rules(), None);
     }
 
     /// The live Consorsbank BPD and UPD (committed trace, anonymised).

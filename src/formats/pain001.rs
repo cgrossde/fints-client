@@ -20,6 +20,9 @@ use rust_decimal::Decimal;
 
 use crate::types::{Bic, Iban};
 
+mod listed;
+pub(crate) use listed::{ListedPain, read};
+
 /// The pain.001 versions this client builds.
 #[allow(non_camel_case_types)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -80,6 +83,17 @@ pub(crate) fn choose_descriptor(offered: &[String], instant: bool) -> Option<Pai
                     announced: d.clone(),
                 })
         })
+}
+
+/// The descriptors of `offered` (HISPAS) a listed order may come in: every
+/// one that names a version the reader knows, in the bank's spelling, the
+/// newest version first (docs/standing-orders-design.md 4.1).
+pub(crate) fn listing_descriptors(offered: &[String]) -> Vec<String> {
+    Pain001Version::ALL
+        .into_iter()
+        .flat_map(|version| offered.iter().filter(move |d| names_version(d, version)))
+        .cloned()
+        .collect()
 }
 
 /// `urn:iso:std:iso:20022:tech:xsd:pain.001.001.09[.xsd]`: the version
@@ -145,6 +159,9 @@ pub(crate) struct Pain001Input<'a> {
     /// ([`choose_descriptor`] never pairs an instant order with
     /// 001.003.03).
     pub instant: bool,
+    /// `ReqdExctnDt`; `None`: [`EXECUTION_DATE`] (HKCCS, HKIPZ, HKCDN).
+    /// A scheduled transfer's change (HKCSA) sends its date.
+    pub execution_date: Option<jiff::civil::Date>,
 }
 
 /// A built pain.001 message.
@@ -212,12 +229,15 @@ pub(crate) fn build(
         x.close("LclInstrm");
     }
     x.close("PmtTpInf");
+    let date = t
+        .execution_date
+        .map_or_else(|| EXECUTION_DATE.to_string(), |d| d.to_string());
     if v09 {
         x.open("ReqdExctnDt");
-        x.leaf("Dt", EXECUTION_DATE);
+        x.leaf("Dt", &date);
         x.close("ReqdExctnDt");
     } else {
-        x.leaf("ReqdExctnDt", EXECUTION_DATE);
+        x.leaf("ReqdExctnDt", &date);
     }
     x.open("Dbtr");
     x.leaf("Nm", t.debtor_name);
@@ -365,6 +385,7 @@ mod tests {
             purpose: o.purpose,
             end_to_end_id: o.end_to_end_id,
             instant,
+            execution_date: None,
         }
     }
 
@@ -460,6 +481,22 @@ mod tests {
         let x = built(&owned(), Pain001Version::V001_003_03, false);
         assert!(x.contains("<ReqdExctnDt>1999-01-01</ReqdExctnDt>"));
         assert!(x.contains("<BIC>COBADEFFXXX</BIC>"));
+        let o = owned();
+        let mut i = input(&o, false);
+        i.execution_date = Some("2027-03-01".parse().unwrap());
+        for (version, tag) in [
+            (Pain001Version::V001_001_09, "<Dt>2027-03-01</Dt>"),
+            (
+                Pain001Version::V001_003_03,
+                "<ReqdExctnDt>2027-03-01</ReqdExctnDt>",
+            ),
+        ] {
+            let p = build(&i, &descriptor(version), &ids(), created());
+            assert!(
+                String::from_utf8(p.xml).unwrap().contains(tag),
+                "{version:?}"
+            );
+        }
     }
 
     #[test]

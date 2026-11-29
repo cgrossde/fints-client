@@ -58,6 +58,18 @@ pub enum Order {
     VopExecute,
     /// HKIPS, instant payment status.
     InstantStatus,
+    /// HKCDB, the standing orders of an account.
+    StandingOrders,
+    /// HKCSB, the scheduled transfers of an account.
+    ScheduledTransfers,
+    /// HKCSA, change a scheduled transfer.
+    ChangeScheduledTransfer,
+    /// HKCSL, delete a scheduled transfer.
+    DeleteScheduledTransfer,
+    /// HKCDN, change a standing order.
+    ChangeStanding,
+    /// HKCDL, delete a standing order.
+    DeleteStanding,
 }
 
 impl Order {
@@ -74,6 +86,12 @@ impl Order {
         Order::VopCheck,
         Order::VopExecute,
         Order::InstantStatus,
+        Order::StandingOrders,
+        Order::ScheduledTransfers,
+        Order::ChangeScheduledTransfer,
+        Order::DeleteScheduledTransfer,
+        Order::ChangeStanding,
+        Order::DeleteStanding,
     ];
 
     /// The order's segment code, e.g. `HKSAL`; its BPD parameter segment is
@@ -90,6 +108,12 @@ impl Order {
             Order::VopCheck => "HKVPP",
             Order::VopExecute => "HKVPA",
             Order::InstantStatus => "HKIPS",
+            Order::StandingOrders => "HKCDB",
+            Order::ScheduledTransfers => "HKCSB",
+            Order::ChangeScheduledTransfer => "HKCSA",
+            Order::DeleteScheduledTransfer => "HKCSL",
+            Order::ChangeStanding => "HKCDN",
+            Order::DeleteStanding => "HKCDL",
         }
     }
 
@@ -109,6 +133,12 @@ impl Order {
             Order::VopCheck => &[1],
             Order::VopExecute => &[1],
             Order::InstantStatus => &[1],
+            Order::StandingOrders => &[1],
+            Order::ScheduledTransfers => &[1],
+            Order::ChangeScheduledTransfer => &[1],
+            Order::DeleteScheduledTransfer => &[1],
+            Order::ChangeStanding => &[1],
+            Order::DeleteStanding => &[1],
         }
     }
 }
@@ -144,6 +174,16 @@ mod tests {
     use crate::types::Blz;
     use jiff::civil::Date;
 
+    fn details() -> crate::standing::OrderDetails {
+        crate::standing::OrderDetails {
+            first: "20270131".into(),
+            unit: "M".into(),
+            interval: 1,
+            day: 99,
+            last: None,
+        }
+    }
+
     /// Builds a sample of `order` in `version` with its builder, as raw
     /// segment header `(code, version)`.
     fn build(order: Order, version: u16) -> Result<(String, String)> {
@@ -166,6 +206,22 @@ mod tests {
             Order::VopExecute => request::hkvpa(3, version, b"VOPID")?.degs,
             Order::InstantStatus => {
                 request::hkips(3, version, &giro, &["pain".into()], "ORDER-1")?.degs
+            }
+            Order::StandingOrders => {
+                request::hkcdb(3, version, &giro, &["pain".into()], None)?.degs
+            }
+            Order::ScheduledTransfers => {
+                request::hkcsb(3, version, &giro, &["pain".into()], Some("TD"))?.degs
+            }
+            Order::ChangeScheduledTransfer => {
+                request::hkcsa(3, version, &giro, "pain", b"<x/>", "TU1")?.degs
+            }
+            Order::DeleteScheduledTransfer => request::hkcsl(3, version, &giro, None, "TU1")?.degs,
+            Order::ChangeStanding => {
+                request::hkcdn(3, version, &giro, "pain", b"<x/>", "DA1", &details())?.degs
+            }
+            Order::DeleteStanding => {
+                request::hkcdl(3, version, &giro, None, "DA1", &details())?.degs
             }
         };
         Ok((

@@ -11,6 +11,7 @@ use crate::protocol::{
     Account, Allowance, BankParams, TanOverrides, UpdAccount, VersionMismatch, order_tan,
 };
 use crate::segments::Order;
+use crate::standing::{ScheduledTransferRules, StandingOrderRules};
 use crate::types::{AccountKey, Iban, SegmentType};
 
 /// The jobs [`Capabilities`] reports on.
@@ -24,11 +25,23 @@ pub enum JobKind {
     Transfer,
     InstantTransfer,
     InstantStatus,
+    /// HKCDB, listing standing orders.
+    StandingOrders,
+    /// HKCSB, listing scheduled transfers.
+    ScheduledTransfers,
+    /// HKCSA, changing a scheduled transfer.
+    ChangeScheduledTransfer,
+    /// HKCSL, deleting a scheduled transfer.
+    DeleteScheduledTransfer,
+    /// HKCDN, changing a standing order.
+    ChangeStandingOrder,
+    /// HKCDL, deleting a standing order.
+    DeleteStandingOrder,
 }
 
 impl JobKind {
     /// Every job, in the order of [`Capabilities`].
-    pub const ALL: [JobKind; 7] = [
+    pub const ALL: [JobKind; 13] = [
         JobKind::Balance,
         JobKind::Transactions,
         JobKind::Holdings,
@@ -36,6 +49,12 @@ impl JobKind {
         JobKind::Transfer,
         JobKind::InstantTransfer,
         JobKind::InstantStatus,
+        JobKind::StandingOrders,
+        JobKind::ScheduledTransfers,
+        JobKind::ChangeScheduledTransfer,
+        JobKind::DeleteScheduledTransfer,
+        JobKind::ChangeStandingOrder,
+        JobKind::DeleteStandingOrder,
     ];
 
     /// The order codes that run the job: HKKAZ and HKCAZ for transactions.
@@ -48,6 +67,12 @@ impl JobKind {
             JobKind::Transfer => &["HKCCS"],
             JobKind::InstantTransfer => &["HKIPZ"],
             JobKind::InstantStatus => &["HKIPS"],
+            JobKind::StandingOrders => &["HKCDB"],
+            JobKind::ScheduledTransfers => &["HKCSB"],
+            JobKind::ChangeScheduledTransfer => &["HKCSA"],
+            JobKind::DeleteScheduledTransfer => &["HKCSL"],
+            JobKind::ChangeStandingOrder => &["HKCDN"],
+            JobKind::DeleteStandingOrder => &["HKCDL"],
         }
     }
 
@@ -60,6 +85,12 @@ impl JobKind {
             JobKind::Transfer => Order::Transfer,
             JobKind::InstantTransfer => Order::InstantTransfer,
             JobKind::InstantStatus => Order::InstantStatus,
+            JobKind::StandingOrders => Order::StandingOrders,
+            JobKind::ScheduledTransfers => Order::ScheduledTransfers,
+            JobKind::ChangeScheduledTransfer => Order::ChangeScheduledTransfer,
+            JobKind::DeleteScheduledTransfer => Order::DeleteScheduledTransfer,
+            JobKind::ChangeStandingOrder => Order::ChangeStanding,
+            JobKind::DeleteStandingOrder => Order::DeleteStanding,
         }
     }
 }
@@ -149,6 +180,12 @@ impl AccountCapabilities {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Capabilities {
     pub accounts: Vec<AccountCapabilities>,
+    /// What the bank allows with standing orders (HICDNS, HICDLS); `None`
+    /// without HICDBS. Bank-wide, unlike the per-account jobs.
+    pub standing_orders: Option<StandingOrderRules>,
+    /// What the bank allows with scheduled transfers (HICSAS, HICSLS);
+    /// `None` without HICSBS.
+    pub scheduled_transfers: Option<ScheduledTransferRules>,
 }
 
 impl Capabilities {
@@ -176,7 +213,11 @@ impl Capabilities {
                 })
                 .collect()
         };
-        Capabilities { accounts }
+        Capabilities {
+            accounts,
+            standing_orders: params.bpd().and_then(|b| b.standing_order_rules()),
+            scheduled_transfers: params.bpd().and_then(|b| b.scheduled_transfer_rules()),
+        }
     }
 }
 

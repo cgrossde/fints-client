@@ -64,3 +64,8 @@ Bank codes 20041111, 20041133, 20041144, 20041155, 20041166, 20041177, 20041188 
 - Payee check (HIVPPS): delivery `Stepwise`, structured explanation text (markup allowed), report descriptor `sepade.pain.002.001.10.xsd`, required for 9 orders including HKCCS and HKIPZ.
 - **Unobserved; model assumes** that a clean match (`RCVC`, so no HKVPA round) with an HKCCS that needs no TAN also executes at the HKVPP message without a TAN, the same as after HKVPA. Only the close-match path was seen live.
 - Offline model: `profiles::comdirect()` (`message_notice` 3905, `vpa_answer` 0020, `order_answer_after_vpa` 0010 on HKCCS, HKCCS exempt); test `comdirect_close_match_executes_without_tan` in `tests/payments_test.rs`.
+
+## Standing orders and scheduled transfers (live 2026-11-29, listing only)
+
+- The tested access has only a clearing account (Verrechnungskonto) and a depot, and its UPD lists neither HKCDB nor HKCSB. Both were sent for the clearing account all the same. Both are refused, with no TAN: HIRMG `9050`, then HIRMS `9380` twice: "Berechtigung reicht zur Ausfuehrung des Auftrags nicht aus." and "Terminueberweisung-Auftragstyp ohne Girokonto '…' nicht zulaessig." The second text quotes a number of the user's (masked since; see CHANGELOG, Security). The dialog stays open, and the next listing and HKEND are answered.
+- Profile: `StandingModel::outside_upd`. A listing on a current account (Girokonto), its pain version (HISPAS: pain.001.003.03), `ReqdExctnDt` and paging are **unverified**.

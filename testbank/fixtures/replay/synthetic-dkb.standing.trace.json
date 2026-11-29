@@ -1,0 +1,1037 @@
+{
+  "format": "fints-client-trace/4",
+  "comment": [
+    "Recorded with examples/standing_orders.rs at BLZ 12345678: listings only, 14 exchanges.",
+    "Masked by the library, anonymised by Trace::from_exchanges; reviewed by hand."
+  ],
+  "client": {
+    "version": "0.1.0",
+    "outcome": "completed"
+  },
+  "bank": {
+    "blz": "12345678",
+    "bic": "TESTDEFFXXX"
+  },
+  "accounts": [
+    {
+      "alias": "#1",
+      "class": "checking",
+      "kontoart": 1,
+      "jobs": [
+        "HKBAZ",
+        "HKCAZ",
+        "HKCCS",
+        "HKCDB",
+        "HKCDE",
+        "HKCDL",
+        "HKCDN",
+        "HKCSA",
+        "HKCSB",
+        "HKCSE",
+        "HKCSL",
+        "HKDSB",
+        "HKDSW",
+        "HKEKP",
+        "HKFRD",
+        "HKIDA",
+        "HKIPD",
+        "HKIPS",
+        "HKIPT",
+        "HKIPZ",
+        "HKKAA",
+        "HKKAZ",
+        "HKKIF",
+        "HKPAE",
+        "HKPOF",
+        "HKQTG",
+        "HKSAL",
+        "HKTIA",
+        "HKTSY",
+        "HKZDF",
+        "HKZDL",
+        "HKSPA",
+        "HKTAB",
+        "HKCCM",
+        "HKCME"
+      ]
+    },
+    {
+      "alias": "#2",
+      "class": "checking",
+      "kontoart": 1,
+      "jobs": [
+        "HKBAZ",
+        "HKCAZ",
+        "HKCCS",
+        "HKCDB",
+        "HKCDE",
+        "HKCDL",
+        "HKCDN",
+        "HKCSA",
+        "HKCSB",
+        "HKCSE",
+        "HKCSL",
+        "HKDSB",
+        "HKDSW",
+        "HKEKP",
+        "HKFRD",
+        "HKIDA",
+        "HKIPD",
+        "HKIPS",
+        "HKIPT",
+        "HKIPZ",
+        "HKKAA",
+        "HKKAZ",
+        "HKKIF",
+        "HKPAE",
+        "HKPOF",
+        "HKQTG",
+        "HKSAL",
+        "HKTIA",
+        "HKTSY",
+        "HKZDF",
+        "HKZDL",
+        "HKSPA",
+        "HKTAB",
+        "HKCCM",
+        "HKCME"
+      ]
+    },
+    {
+      "alias": "#3",
+      "class": "checking",
+      "kontoart": 1,
+      "jobs": [
+        "HKBAZ",
+        "HKCAZ",
+        "HKCCS",
+        "HKCDB",
+        "HKCDE",
+        "HKCDL",
+        "HKCDN",
+        "HKCSA",
+        "HKCSB",
+        "HKCSE",
+        "HKCSL",
+        "HKDSB",
+        "HKDSW",
+        "HKEKP",
+        "HKFRD",
+        "HKIDA",
+        "HKIPD",
+        "HKIPS",
+        "HKIPT",
+        "HKIPZ",
+        "HKKAA",
+        "HKKAZ",
+        "HKKIF",
+        "HKPAE",
+        "HKPOF",
+        "HKQTG",
+        "HKSAL",
+        "HKTIA",
+        "HKTSY",
+        "HKZDF",
+        "HKZDL",
+        "HKSPA",
+        "HKTAB"
+      ]
+    },
+    {
+      "alias": "#4",
+      "class": "checking",
+      "kontoart": 1,
+      "jobs": [
+        "HKBAZ",
+        "HKCAZ",
+        "HKCCS",
+        "HKCDB",
+        "HKCDE",
+        "HKCDL",
+        "HKCDN",
+        "HKCSA",
+        "HKCSB",
+        "HKCSE",
+        "HKCSL",
+        "HKDSB",
+        "HKDSW",
+        "HKEKP",
+        "HKFRD",
+        "HKIDA",
+        "HKIPD",
+        "HKIPS",
+        "HKIPT",
+        "HKIPZ",
+        "HKKAA",
+        "HKKAZ",
+        "HKKIF",
+        "HKPAE",
+        "HKPOF",
+        "HKQTG",
+        "HKSAL",
+        "HKTIA",
+        "HKTSY",
+        "HKZDF",
+        "HKZDL",
+        "HKSPA",
+        "HKTAB"
+      ]
+    },
+    {
+      "alias": "#5",
+      "class": "credit-card",
+      "kontoart": 50,
+      "jobs": [
+        "HKCAZ",
+        "HKEKP",
+        "HKFRD",
+        "HKKAA",
+        "HKKAZ",
+        "HKPAE",
+        "HKPOF",
+        "HKQTG",
+        "HKSAL",
+        "HKTSY",
+        "HKTAB"
+      ]
+    }
+  ],
+  "exchanges": [
+    {
+      "index": 0,
+      "account": null,
+      "retry_of": null,
+      "sent": {
+        "jobs": [
+          "HKIDN:2",
+          "HKVVB:3",
+          "HKSYN:3"
+        ],
+        "tan": null
+      },
+      "answer": {
+        "message": [
+          {
+            "code": "3060",
+            "text": "Bitte beachten Sie die enthaltenen Warnungen/Hinweise"
+          }
+        ],
+        "segments": [
+          {
+            "job": "HKVVB",
+            "code": "0020",
+            "text": "Auftrag ausgeführt"
+          },
+          {
+            "job": "HKVVB",
+            "code": "3920",
+            "text": "Zugelassene Zwei-Schritt-Verfahren für den Benutzer"
+          },
+          {
+            "job": "HKSYN",
+            "code": "0020",
+            "text": "Auftrag ausgeführt"
+          }
+        ]
+      },
+      "failed": false,
+      "error": null,
+      "notes": [],
+      "request": [
+        "HNHBK:1:3+000000000378+300+0+1'",
+        "HNVSK:998:3+PIN:1+998+1+1::0+1:20261103:120000+2:2:13:@8@********:5:1+280:12345678:amtrcyqh905:V:0:0+0'",
+        "HNVSD:999:1+@212@",
+        "HNSHK:2:4+PIN:1+999+9078443+1+1+1::0+1+1:20261103:120000+1:999:1+6:10:16+280:12345678:amtrcyqh905:S:0:0'",
+        "HKIDN:3:2+280:12345678+amtrcyqh905+0+1'",
+        "HKVVB:4:3+0+0+1+********+1.0'",
+        "HKSYN:5:3+0'",
+        "HNSHA:6:2+9078443++********'",
+        "'",
+        "HNHBS:7:1+1'"
+      ],
+      "response": [
+        "HNHBK:1:3+000000003855+300+DIALOG0001+1+DIALOG0001:1'",
+        "HNVSK:998:3+PIN:1+998+1+1::0+1:20251206:120000+2:2:13:@8@********:5:1+280:12345678:amtrcyqh905:V:0:0+0'",
+        "HNVSD:999:1+@3623@",
+        "HIRMG:2:2+3060::Bitte beachten Sie die enthaltenen Warnungen/Hinweise'",
+        "HIRMS:3:2:4+0020::Auftrag ausgeführt+3920::Zugelassene Zwei-Schritt-Verfahren für den Benutzer:940:910:913'",
+        "HIRMS:4:2:5+0020::Auftrag ausgeführt'",
+        "HIBPA:5:3:4+12+280:12345678+Deutsche Kreditbank Aktiengesellschaft+15+1+300'",
+        "HITANS:6:6:4+1+1+1+J:N:0:910:2:TEST910:HHD:1.4:chipTAN manuell:6:1:TAN:6:N:1:N:0:0:N:N:00:0:N:0:913:2:TEST913:HHD:1.4:chipTAN QR:6:1:TAN:6:N:1:N:0:0:N:N:00:0:N:0'",
+        "HITANS:7:7:4+1+1+1+J:N:0:940:2:TEST940:Decoupled:1.0:DKB App:::Freigabe:0:N:1:N:0:0:N:N:00:0:N:0:999:0:0:N:J:910:2:TEST910:HHD:1.4:chipTAN manuell:6:1:TAN:6:N:1:N:0:0:N:N:00:0:N:0::::::913:2:TEST913:HHD:1.4:chipTAN QR:6:1:TAN:6:N:1:N:0:0:N:N:00:0:N:0'",
+        "HIPINS:8:1:4+1+1+0+5:20:6:Benutzerkennung:Kunden-ID:HKCAZ:J:HKCCS:J:HKCDB:J:HKCDL:J:HKCDN:J:HKCSA:J:HKCSB:J:HKCSL:J:HKIPS:N:HKIPZ:J:HKKAZ:J:HKSAL:J:HKVPA:N:HKVPP:N:HKWPD:N'",
+        "HICAZS:9:1:4+1+1+1+450:N:N:urn?:iso?:std?:iso?:20022?:tech?:xsd?:camt.052.001.08:urn?:iso?:std?:iso?:20022?:tech?:xsd?:camt.052.001.02'",
+        "HIKAZS:10:6:4+1+1+1+365:J:N'",
+        "HIKAZS:11:7:4+1+1+1+365:J:N'",
+        "HISALS:12:6:4+1+1+1'",
+        "HISALS:13:7:4+1+1+1'",
+        "HISALS:14:8:4+1+1+1+N'",
+        "HIWPDS:15:6:4+1+1+1+N:N:N'",
+        "HICCSS:16:1:4+1+1+0'",
+        "HIIPZS:17:1:4+1+1+0+:urn?:iso?:std?:iso?:20022?:tech?:xsd?:pain.001.001.09'",
+        "HIIPZS:18:2:4+1+1+0+N::urn?:iso?:std?:iso?:20022?:tech?:xsd?:pain.001.001.09'",
+        "HIIPSS:19:1:4+1+1+0+5'",
+        "HIVPPS:20:1:4+1+1+0+1000:N:V:N:N:urn?:iso?:std?:iso?:20022?:tech?:xsd?:pain.002.001.10:HKCCM:HKCCS:HKCDE:HKCDN:HKCME:HKCSA:HKCSE:HKIDA:HKIPD:HKIPE:HKIPM:HKIPT:HKIPZ:HKTIA'",
+        "HIVPAS:21:1:4+1+1+0'",
+        "HICDBS:22:1:4+1+1+0+N'",
+        "HICDLS:23:1:4+1+1+0+1:30:N:N'",
+        "HICDNS:24:1:4+1+1+0+0:0:30:N:N:J:J:J:J:J:J:J:0102030612:010203040506070809101112131415161718192021222324252627282930'",
+        "HICSAS:25:1:4+1+1+0+1:360'",
+        "HICSBS:26:1:4+1+1+0+N:N'",
+        "HICSLS:27:1:4+1+1+0+N'",
+        "HISPAS:28:1:4+1+1+0+J:J:J:urn?:iso?:std?:iso?:20022?:tech?:xsd?:pain.001.001.03:urn?:iso?:std?:iso?:20022?:tech?:xsd?:pain.001.001.09'",
+        "HIUPA:29:4:4+amtrcyqh905+0+0'",
+        "HIUPD:30:6:4+0000000473::280:12345678+DE77123456780000000473+amtrcyqh905+1+EUR+########++########++HKBAZ:1+HKCAZ:1+HKCCS:1+HKCDB:1+HKCDE:1+HKCDL:1+HKCDN:1+HKCSA:1+HKCSB:1+HKCSE:1+HKCSL:1+HKDSB:1+HKDSW:1+HKEKP:1+HKFRD:1+HKIDA:1+HKIPD:1+HKIPS:1+HKIPT:1+HKIPZ:1+HKKAA:1+HKKAZ:1+HKKIF:1+HKPAE:1+HKPOF:1+HKQTG:1+HKSAL:1+HKTIA:1+HKTSY:1+HKZDF:1+HKZDL:1+HKSPA:1+HKTAB:1+HKCCM:1+HKCME:1'",
+        "HIUPD:31:6:4+0000000474::280:12345678+DE50123456780000000474+amtrcyqh905+1+EUR+########++########++HKBAZ:1+HKCAZ:1+HKCCS:1+HKCDB:1+HKCDE:1+HKCDL:1+HKCDN:1+HKCSA:1+HKCSB:1+HKCSE:1+HKCSL:1+HKDSB:1+HKDSW:1+HKEKP:1+HKFRD:1+HKIDA:1+HKIPD:1+HKIPS:1+HKIPT:1+HKIPZ:1+HKKAA:1+HKKAZ:1+HKKIF:1+HKPAE:1+HKPOF:1+HKQTG:1+HKSAL:1+HKTIA:1+HKTSY:1+HKZDF:1+HKZDL:1+HKSPA:1+HKTAB:1+HKCCM:1+HKCME:1'",
+        "HIUPD:32:6:4+0000000475::280:12345678+DE23123456780000000475+amtrcyqh905+1+EUR+########++########++HKBAZ:1+HKCAZ:1+HKCCS:1+HKCDB:1+HKCDE:1+HKCDL:1+HKCDN:1+HKCSA:1+HKCSB:1+HKCSE:1+HKCSL:1+HKDSB:1+HKDSW:1+HKEKP:1+HKFRD:1+HKIDA:1+HKIPD:1+HKIPS:1+HKIPT:1+HKIPZ:1+HKKAA:1+HKKAZ:1+HKKIF:1+HKPAE:1+HKPOF:1+HKQTG:1+HKSAL:1+HKTIA:1+HKTSY:1+HKZDF:1+HKZDL:1+HKSPA:1+HKTAB:1'",
+        "HIUPD:33:6:4+0000000476::280:12345678+DE93123456780000000476+amtrcyqh905+1+EUR+########++########++HKBAZ:1+HKCAZ:1+HKCCS:1+HKCDB:1+HKCDE:1+HKCDL:1+HKCDN:1+HKCSA:1+HKCSB:1+HKCSE:1+HKCSL:1+HKDSB:1+HKDSW:1+HKEKP:1+HKFRD:1+HKIDA:1+HKIPD:1+HKIPS:1+HKIPT:1+HKIPZ:1+HKKAA:1+HKKAZ:1+HKKIF:1+HKPAE:1+HKPOF:1+HKQTG:1+HKSAL:1+HKTIA:1+HKTSY:1+HKZDF:1+HKZDL:1+HKSPA:1+HKTAB:1'",
+        "HIUPD:34:6:4+7410076717002777::280:12345678++amtrcyqh905+50+EUR+########++########++HKCAZ:1+HKEKP:1+HKFRD:1+HKKAA:1+HKKAZ:1+HKPAE:1+HKPOF:1+HKQTG:1+HKSAL:1+HKTSY:1+HKTAB:1'",
+        "HISYN:35:4:5+IQUSODA7637'",
+        "'",
+        "HNHBS:36:1+1'"
+      ]
+    },
+    {
+      "index": 1,
+      "account": null,
+      "retry_of": null,
+      "sent": {
+        "jobs": [
+          "HKEND:1"
+        ],
+        "tan": null
+      },
+      "answer": {
+        "message": [
+          {
+            "code": "0100",
+            "text": "Dialog beendet"
+          }
+        ],
+        "segments": [
+          {
+            "job": "HKEND",
+            "code": "0020",
+            "text": "Auftrag ausgeführt"
+          }
+        ]
+      },
+      "failed": false,
+      "error": null,
+      "notes": [],
+      "request": [
+        "HNHBK:1:3+000000000350+300+DIALOG0001+2'",
+        "HNVSK:998:3+PIN:2+998+1+1::IQUSODA7637+1:20261103:120000+2:2:13:@8@********:5:1+280:12345678:amtrcyqh905:V:0:0+0'",
+        "HNVSD:999:1+@163@",
+        "HNSHK:2:4+PIN:2+940+7470776+1+1+1::IQUSODA7637+1+1:20261103:120000+1:999:1+6:10:16+280:12345678:amtrcyqh905:S:0:0'",
+        "HKEND:3:1+DIALOG0001'",
+        "HNSHA:4:2+7470776++********'",
+        "'",
+        "HNHBS:5:1+2'"
+      ],
+      "response": [
+        "HNHBK:1:3+000000000255+300+DIALOG0001+2+DIALOG0001:2'",
+        "HNVSK:998:3+PIN:2+998+1+1::0+1:20251206:120000+2:2:13:@8@********:5:1+280:12345678:amtrcyqh905:V:0:0+0'",
+        "HNVSD:999:1+@68@",
+        "HIRMG:2:2+0100::Dialog beendet'",
+        "HIRMS:3:2:3+0020::Auftrag ausgeführt'",
+        "'",
+        "HNHBS:4:1+2'"
+      ]
+    },
+    {
+      "index": 2,
+      "account": null,
+      "retry_of": null,
+      "sent": {
+        "jobs": [
+          "HKIDN:2",
+          "HKVVB:3"
+        ],
+        "tan": {
+          "process": "4",
+          "for": "HKIDN"
+        }
+      },
+      "answer": {
+        "message": [
+          {
+            "code": "3060",
+            "text": "Bitte beachten Sie die enthaltenen Warnungen/Hinweise"
+          }
+        ],
+        "segments": [
+          {
+            "job": "HKVVB",
+            "code": "0020",
+            "text": "Auftrag ausgeführt"
+          },
+          {
+            "job": "HKVVB",
+            "code": "3920",
+            "text": "Zugelassene Zwei-Schritt-Verfahren für den Benutzer"
+          },
+          {
+            "job": "HKTAN",
+            "code": "3955",
+            "text": "Sicherheitsfreigabe erfolgt über anderen Kanal"
+          }
+        ]
+      },
+      "failed": false,
+      "error": null,
+      "notes": [],
+      "request": [
+        "HNHBK:1:3+000000000415+300+0+1'",
+        "HNVSK:998:3+PIN:2+998+1+1::IQUSODA7637+1:20261103:120000+2:2:13:@8@********:5:1+280:12345678:amtrcyqh905:V:0:0+0'",
+        "HNVSD:999:1+@239@",
+        "HNSHK:2:4+PIN:2+940+5949452+1+1+1::IQUSODA7637+1+1:20261103:120000+1:999:1+6:10:16+280:12345678:amtrcyqh905:S:0:0'",
+        "HKIDN:3:2+280:12345678+amtrcyqh905+IQUSODA7637+1'",
+        "HKVVB:4:3+12+0+1+********+1.0'",
+        "HKTAN:5:7+4+HKIDN'",
+        "HNSHA:6:2+5949452++********'",
+        "'",
+        "HNHBS:7:1+1'"
+      ],
+      "response": [
+        "HNHBK:1:3+000000002236+300+DIALOG0002+1+DIALOG0002:1'",
+        "HNVSK:998:3+PIN:2+998+1+1::IQUSODA7637+1:20251206:120000+2:2:13:@8@********:5:1+280:12345678:amtrcyqh905:V:0:0+0'",
+        "HNVSD:999:1+@1994@",
+        "HIRMG:2:2+3060::Bitte beachten Sie die enthaltenen Warnungen/Hinweise'",
+        "HIRMS:3:2:4+0020::Auftrag ausgeführt+3920::Zugelassene Zwei-Schritt-Verfahren für den Benutzer:940:910:913'",
+        "HIRMS:4:2:5+3955::Sicherheitsfreigabe erfolgt über anderen Kanal'",
+        "HIUPA:5:4:4+amtrcyqh905+0+0'",
+        "HIUPD:6:6:4+0000000473::280:12345678+DE77123456780000000473+amtrcyqh905+1+EUR+########++########++HKBAZ:1+HKCAZ:1+HKCCS:1+HKCDB:1+HKCDE:1+HKCDL:1+HKCDN:1+HKCSA:1+HKCSB:1+HKCSE:1+HKCSL:1+HKDSB:1+HKDSW:1+HKEKP:1+HKFRD:1+HKIDA:1+HKIPD:1+HKIPS:1+HKIPT:1+HKIPZ:1+HKKAA:1+HKKAZ:1+HKKIF:1+HKPAE:1+HKPOF:1+HKQTG:1+HKSAL:1+HKTIA:1+HKTSY:1+HKZDF:1+HKZDL:1+HKSPA:1+HKTAB:1+HKCCM:1+HKCME:1'",
+        "HIUPD:7:6:4+0000000474::280:12345678+DE50123456780000000474+amtrcyqh905+1+EUR+########++########++HKBAZ:1+HKCAZ:1+HKCCS:1+HKCDB:1+HKCDE:1+HKCDL:1+HKCDN:1+HKCSA:1+HKCSB:1+HKCSE:1+HKCSL:1+HKDSB:1+HKDSW:1+HKEKP:1+HKFRD:1+HKIDA:1+HKIPD:1+HKIPS:1+HKIPT:1+HKIPZ:1+HKKAA:1+HKKAZ:1+HKKIF:1+HKPAE:1+HKPOF:1+HKQTG:1+HKSAL:1+HKTIA:1+HKTSY:1+HKZDF:1+HKZDL:1+HKSPA:1+HKTAB:1+HKCCM:1+HKCME:1'",
+        "HIUPD:8:6:4+0000000475::280:12345678+DE23123456780000000475+amtrcyqh905+1+EUR+########++########++HKBAZ:1+HKCAZ:1+HKCCS:1+HKCDB:1+HKCDE:1+HKCDL:1+HKCDN:1+HKCSA:1+HKCSB:1+HKCSE:1+HKCSL:1+HKDSB:1+HKDSW:1+HKEKP:1+HKFRD:1+HKIDA:1+HKIPD:1+HKIPS:1+HKIPT:1+HKIPZ:1+HKKAA:1+HKKAZ:1+HKKIF:1+HKPAE:1+HKPOF:1+HKQTG:1+HKSAL:1+HKTIA:1+HKTSY:1+HKZDF:1+HKZDL:1+HKSPA:1+HKTAB:1'",
+        "HIUPD:9:6:4+0000000476::280:12345678+DE93123456780000000476+amtrcyqh905+1+EUR+########++########++HKBAZ:1+HKCAZ:1+HKCCS:1+HKCDB:1+HKCDE:1+HKCDL:1+HKCDN:1+HKCSA:1+HKCSB:1+HKCSE:1+HKCSL:1+HKDSB:1+HKDSW:1+HKEKP:1+HKFRD:1+HKIDA:1+HKIPD:1+HKIPS:1+HKIPT:1+HKIPZ:1+HKKAA:1+HKKAZ:1+HKKIF:1+HKPAE:1+HKPOF:1+HKQTG:1+HKSAL:1+HKTIA:1+HKTSY:1+HKZDF:1+HKZDL:1+HKSPA:1+HKTAB:1'",
+        "HIUPD:10:6:4+7410076717002777::280:12345678++amtrcyqh905+50+EUR+########++########++HKCAZ:1+HKEKP:1+HKFRD:1+HKKAA:1+HKKAZ:1+HKPAE:1+HKPOF:1+HKQTG:1+HKSAL:1+HKTSY:1+HKTAB:1'",
+        "HITAN:11:7:5+4++TASK0001+**********************************************'",
+        "'",
+        "HNHBS:12:1+1'"
+      ]
+    },
+    {
+      "index": 3,
+      "account": null,
+      "retry_of": null,
+      "sent": {
+        "jobs": [],
+        "tan": {
+          "process": "S",
+          "for": ""
+        }
+      },
+      "answer": {
+        "message": [
+          {
+            "code": "3060",
+            "text": "Bitte beachten Sie die enthaltenen Warnungen/Hinweise"
+          }
+        ],
+        "segments": [
+          {
+            "job": "HKTAN",
+            "code": "3956",
+            "text": "Starke Kundenauthentifizierung noch ausstehend"
+          }
+        ]
+      },
+      "failed": false,
+      "error": null,
+      "notes": [],
+      "request": [
+        "HNHBK:1:3+000000000354+300+DIALOG0002+2'",
+        "HNVSK:998:3+PIN:2+998+1+1::IQUSODA7637+1:20261103:120000+2:2:13:@8@********:5:1+280:12345678:amtrcyqh905:V:0:0+0'",
+        "HNVSD:999:1+@168@",
+        "HNSHK:2:4+PIN:2+940+4925595+1+1+1::IQUSODA7637+1+1:20261103:120000+1:999:1+6:10:16+280:12345678:amtrcyqh905:S:0:0'",
+        "HKTAN:3:7+S++++TASK0001+N'",
+        "HNSHA:4:2+4925595++********'",
+        "'",
+        "HNHBS:5:1+2'"
+      ],
+      "response": [
+        "HNHBK:1:3+000000000333+300+DIALOG0002+2+DIALOG0002:2'",
+        "HNVSK:998:3+PIN:2+998+1+1::IQUSODA7637+1:20251206:120000+2:2:13:@8@********:5:1+280:12345678:amtrcyqh905:V:0:0+0'",
+        "HNVSD:999:1+@135@",
+        "HIRMG:2:2+3060::Bitte beachten Sie die enthaltenen Warnungen/Hinweise'",
+        "HIRMS:3:2:3+3956::Starke Kundenauthentifizierung noch ausstehend'",
+        "'",
+        "HNHBS:4:1+2'"
+      ]
+    },
+    {
+      "index": 4,
+      "account": null,
+      "retry_of": null,
+      "sent": {
+        "jobs": [],
+        "tan": {
+          "process": "S",
+          "for": ""
+        }
+      },
+      "answer": {
+        "message": [
+          {
+            "code": "0010",
+            "text": "Nachricht entgegengenommen"
+          }
+        ],
+        "segments": [
+          {
+            "job": "HKTAN",
+            "code": "0020",
+            "text": "Auftrag ausgeführt"
+          }
+        ]
+      },
+      "failed": false,
+      "error": null,
+      "notes": [],
+      "request": [
+        "HNHBK:1:3+000000000354+300+DIALOG0002+3'",
+        "HNVSK:998:3+PIN:2+998+1+1::IQUSODA7637+1:20261103:120000+2:2:13:@8@********:5:1+280:12345678:amtrcyqh905:V:0:0+0'",
+        "HNVSD:999:1+@168@",
+        "HNSHK:2:4+PIN:2+940+4326563+1+1+1::IQUSODA7637+1+1:20261103:120000+1:999:1+6:10:16+280:12345678:amtrcyqh905:S:0:0'",
+        "HKTAN:3:7+S++++TASK0001+N'",
+        "HNSHA:4:2+4326563++********'",
+        "'",
+        "HNHBS:5:1+3'"
+      ],
+      "response": [
+        "HNHBK:1:3+000000000302+300+DIALOG0002+3+DIALOG0002:3'",
+        "HNVSK:998:3+PIN:2+998+1+1::IQUSODA7637+1:20251206:120000+2:2:13:@8@********:5:1+280:12345678:amtrcyqh905:V:0:0+0'",
+        "HNVSD:999:1+@104@",
+        "HIRMG:2:2+0010::Nachricht entgegengenommen'",
+        "HIRMS:3:2:3+0020::Auftrag ausgeführt'",
+        "HITAN:4:7:3+S++TASK0001'",
+        "'",
+        "HNHBS:5:1+3'"
+      ]
+    },
+    {
+      "index": 5,
+      "account": "#1",
+      "retry_of": null,
+      "sent": {
+        "jobs": [
+          "HKCDB:1"
+        ],
+        "tan": {
+          "process": "4",
+          "for": "HKCDB"
+        }
+      },
+      "answer": {
+        "message": [
+          {
+            "code": "3060",
+            "text": "Bitte beachten Sie die enthaltenen Warnungen/Hinweise"
+          }
+        ],
+        "segments": [
+          {
+            "job": "HKCDB",
+            "code": "0020",
+            "text": "Auftrag ausgeführt"
+          },
+          {
+            "job": "HKTAN",
+            "code": "3076",
+            "text": "Starke Kundenauthentifizierung nicht notwendig"
+          }
+        ]
+      },
+      "failed": false,
+      "error": null,
+      "notes": [],
+      "request": [
+        "HNHBK:1:3+000000000470+300+DIALOG0002+4'",
+        "HNVSK:998:3+PIN:2+998+1+1::IQUSODA7637+1:20261103:120000+2:2:13:@8@********:5:1+280:12345678:amtrcyqh905:V:0:0+0'",
+        "HNVSD:999:1+@284@",
+        "HNSHK:2:4+PIN:2+940+5995515+1+1+1::IQUSODA7637+1+1:20261103:120000+1:999:1+6:10:16+280:12345678:amtrcyqh905:S:0:0'",
+        "HKCDB:3:1+DE77123456780000000473:TESTDEFFXXX:0000000473::280:12345678+urn?:iso?:std?:iso?:20022?:tech?:xsd?:pain.001.001.09'",
+        "HKTAN:4:7+4+HKCDB'",
+        "HNSHA:5:2+5995515++********'",
+        "'",
+        "HNHBS:6:1+4'"
+      ],
+      "response": [
+        "HNHBK:1:3+000000002720+300+DIALOG0002+4+DIALOG0002:4'",
+        "HNVSK:998:3+PIN:2+998+1+1::IQUSODA7637+1:20251206:120000+2:2:13:@8@********:5:1+280:12345678:amtrcyqh905:V:0:0+0'",
+        "HNVSD:999:1+@2453@",
+        "HIRMG:2:2+3060::Bitte beachten Sie die enthaltenen Warnungen/Hinweise'",
+        "HIRMS:3:2:3+0020::Auftrag ausgeführt'",
+        "HIRMS:4:2:4+3076::Starke Kundenauthentifizierung nicht notwendig'",
+        "HICDB:5:1:3+DE77123456780000000473:BYLADEM1001+urn?:iso?:std?:iso?:20022?:tech?:xsd?:pain.001.001.09+@960@<?xml version=\"1.0\" encoding=\"UTF-8\"?><Document xmlns=\"urn:iso:std:iso:20022:tech:xsd:pain.001.001.09\"><CstmrCdtTrfInitn><GrpHdr><MsgId>NOTPROVIDED</MsgId><CreDtTm>########</CreDtTm><NbOfTxs>#</NbOfTxs><CtrlSum>#.##</CtrlSum><InitgPty><Nm>########</Nm></InitgPty></GrpHdr><PmtInf><PmtInfId>NOTPROVIDED</PmtInfId><PmtMtd>########</PmtMtd><NbOfTxs>#</NbOfTxs><CtrlSum>#.##</CtrlSum><PmtTpInf><SvcLvl><Cd>SEPA</Cd></SvcLvl></PmtTpInf><ReqdExctnDt><Dt>########</Dt></ReqdExctnDt><Dbtr><Nm>########</Nm></Dbtr><DbtrAcct><Id><IBAN>DE77123456780000000473</IBAN></Id></DbtrAcct><DbtrAgt><FinInstnId><BICFI>########</BICFI></FinInstnId></DbtrAgt><ChrgBr>########</ChrgBr><CdtTrfTxInf><PmtId><EndToEndId>NOTPROVIDED</EndToEndId></PmtId><Amt><InstdAmt Ccy=\"EUR\">#.##</InstdAmt></Amt><Cdtr><Nm>########</Nm></Cdtr><CdtrAcct><Id><IBAN>DE72000000006717002778</IBAN></Id></CdtrAcct><RmtInf><Ustrd>########</Ustrd></RmtInf></CdtTrfTxInf></PmtInf></CstmrCdtTrfInitn></Document>+43438296-8575-2176-2716-240965200145+20260619:M:1:15'",
+        "HICDB:6:1:3+DE77123456780000000473:BYLADEM1001+urn?:iso?:std?:iso?:20022?:tech?:xsd?:pain.001.001.09+@960@<?xml version=\"1.0\" encoding=\"UTF-8\"?><Document xmlns=\"urn:iso:std:iso:20022:tech:xsd:pain.001.001.09\"><CstmrCdtTrfInitn><GrpHdr><MsgId>NOTPROVIDED</MsgId><CreDtTm>########</CreDtTm><NbOfTxs>#</NbOfTxs><CtrlSum>#.##</CtrlSum><InitgPty><Nm>########</Nm></InitgPty></GrpHdr><PmtInf><PmtInfId>NOTPROVIDED</PmtInfId><PmtMtd>########</PmtMtd><NbOfTxs>#</NbOfTxs><CtrlSum>#.##</CtrlSum><PmtTpInf><SvcLvl><Cd>SEPA</Cd></SvcLvl></PmtTpInf><ReqdExctnDt><Dt>########</Dt></ReqdExctnDt><Dbtr><Nm>########</Nm></Dbtr><DbtrAcct><Id><IBAN>DE77123456780000000473</IBAN></Id></DbtrAcct><DbtrAgt><FinInstnId><BICFI>########</BICFI></FinInstnId></DbtrAgt><ChrgBr>########</ChrgBr><CdtTrfTxInf><PmtId><EndToEndId>NOTPROVIDED</EndToEndId></PmtId><Amt><InstdAmt Ccy=\"EUR\">#.##</InstdAmt></Amt><Cdtr><Nm>########</Nm></Cdtr><CdtrAcct><Id><IBAN>DE45000000006717002779</IBAN></Id></CdtrAcct><RmtInf><Ustrd>########</Ustrd></RmtInf></CdtTrfTxInf></PmtInf></CstmrCdtTrfInitn></Document>+92179952-8140-5477-7151-335363416087+20260524:W:2:5:20261205'",
+        "HITAN:7:7:4+4++noref+***********'",
+        "'",
+        "HNHBS:8:1+4'"
+      ]
+    },
+    {
+      "index": 6,
+      "account": "#1",
+      "retry_of": null,
+      "sent": {
+        "jobs": [
+          "HKCSB:1"
+        ],
+        "tan": {
+          "process": "4",
+          "for": "HKCSB"
+        }
+      },
+      "answer": {
+        "message": [
+          {
+            "code": "3060",
+            "text": "Bitte beachten Sie die enthaltenen Warnungen/Hinweise"
+          }
+        ],
+        "segments": [
+          {
+            "job": "HKCSB",
+            "code": "0020",
+            "text": "Auftrag ausgeführt"
+          },
+          {
+            "job": "HKTAN",
+            "code": "3076",
+            "text": "Starke Kundenauthentifizierung nicht notwendig"
+          }
+        ]
+      },
+      "failed": false,
+      "error": null,
+      "notes": [],
+      "request": [
+        "HNHBK:1:3+000000000470+300+DIALOG0002+5'",
+        "HNVSK:998:3+PIN:2+998+1+1::IQUSODA7637+1:20261103:120000+2:2:13:@8@********:5:1+280:12345678:amtrcyqh905:V:0:0+0'",
+        "HNVSD:999:1+@284@",
+        "HNSHK:2:4+PIN:2+940+9277717+1+1+1::IQUSODA7637+1+1:20261103:120000+1:999:1+6:10:16+280:12345678:amtrcyqh905:S:0:0'",
+        "HKCSB:3:1+DE77123456780000000473:TESTDEFFXXX:0000000473::280:12345678+urn?:iso?:std?:iso?:20022?:tech?:xsd?:pain.001.001.09'",
+        "HKTAN:4:7+4+HKCSB'",
+        "HNSHA:5:2+9277717++********'",
+        "'",
+        "HNHBS:6:1+5'"
+      ],
+      "response": [
+        "HNHBK:1:3+000000001544+300+DIALOG0002+5+DIALOG0002:5'",
+        "HNVSK:998:3+PIN:2+998+1+1::IQUSODA7637+1:20251206:120000+2:2:13:@8@********:5:1+280:12345678:amtrcyqh905:V:0:0+0'",
+        "HNVSD:999:1+@1309@",
+        "HIRMG:2:2+3060::Bitte beachten Sie die enthaltenen Warnungen/Hinweise'",
+        "HIRMS:3:2:3+0020::Auftrag ausgeführt'",
+        "HIRMS:4:2:4+3076::Starke Kundenauthentifizierung nicht notwendig'",
+        "HICSB:5:1:3+DE77123456780000000473:BYLADEM1001+urn?:iso?:std?:iso?:20022?:tech?:xsd?:pain.001.001.09+@960@<?xml version=\"1.0\" encoding=\"UTF-8\"?><Document xmlns=\"urn:iso:std:iso:20022:tech:xsd:pain.001.001.09\"><CstmrCdtTrfInitn><GrpHdr><MsgId>NOTPROVIDED</MsgId><CreDtTm>########</CreDtTm><NbOfTxs>#</NbOfTxs><CtrlSum>#.##</CtrlSum><InitgPty><Nm>########</Nm></InitgPty></GrpHdr><PmtInf><PmtInfId>NOTPROVIDED</PmtInfId><PmtMtd>########</PmtMtd><NbOfTxs>#</NbOfTxs><CtrlSum>#.##</CtrlSum><PmtTpInf><SvcLvl><Cd>SEPA</Cd></SvcLvl></PmtTpInf><ReqdExctnDt><Dt>########</Dt></ReqdExctnDt><Dbtr><Nm>########</Nm></Dbtr><DbtrAcct><Id><IBAN>DE77123456780000000473</IBAN></Id></DbtrAcct><DbtrAgt><FinInstnId><BICFI>########</BICFI></FinInstnId></DbtrAgt><ChrgBr>########</ChrgBr><CdtTrfTxInf><PmtId><EndToEndId>NOTPROVIDED</EndToEndId></PmtId><Amt><InstdAmt Ccy=\"EUR\">#.##</InstdAmt></Amt><Cdtr><Nm>########</Nm></Cdtr><CdtrAcct><Id><IBAN>DE72000000006717002778</IBAN></Id></CdtrAcct><RmtInf><Ustrd>########</Ustrd></RmtInf></CdtTrfTxInf></PmtInf></CstmrCdtTrfInitn></Document>+25326092-9319-7595-6126-645983666503'",
+        "HITAN:6:7:4+4++noref+***********'",
+        "'",
+        "HNHBS:7:1+5'"
+      ]
+    },
+    {
+      "index": 7,
+      "account": "#2",
+      "retry_of": null,
+      "sent": {
+        "jobs": [
+          "HKCDB:1"
+        ],
+        "tan": {
+          "process": "4",
+          "for": "HKCDB"
+        }
+      },
+      "answer": {
+        "message": [
+          {
+            "code": "3060",
+            "text": "Bitte beachten Sie die enthaltenen Warnungen/Hinweise"
+          }
+        ],
+        "segments": [
+          {
+            "job": "HKCDB",
+            "code": "3010",
+            "text": "Keine Aufträge vorhanden"
+          },
+          {
+            "job": "HKTAN",
+            "code": "3076",
+            "text": "Starke Kundenauthentifizierung nicht notwendig"
+          }
+        ]
+      },
+      "failed": false,
+      "error": null,
+      "notes": [],
+      "request": [
+        "HNHBK:1:3+000000000470+300+DIALOG0002+6'",
+        "HNVSK:998:3+PIN:2+998+1+1::IQUSODA7637+1:20261103:120000+2:2:13:@8@********:5:1+280:12345678:amtrcyqh905:V:0:0+0'",
+        "HNVSD:999:1+@284@",
+        "HNSHK:2:4+PIN:2+940+4477435+1+1+1::IQUSODA7637+1+1:20261103:120000+1:999:1+6:10:16+280:12345678:amtrcyqh905:S:0:0'",
+        "HKCDB:3:1+DE50123456780000000474:TESTDEFFXXX:0000000474::280:12345678+urn?:iso?:std?:iso?:20022?:tech?:xsd?:pain.001.001.09'",
+        "HKTAN:4:7+4+HKCDB'",
+        "HNSHA:5:2+4477435++********'",
+        "'",
+        "HNHBS:6:1+6'"
+      ],
+      "response": [
+        "HNHBK:1:3+000000000409+300+DIALOG0002+6+DIALOG0002:6'",
+        "HNVSK:998:3+PIN:2+998+1+1::IQUSODA7637+1:20251206:120000+2:2:13:@8@********:5:1+280:12345678:amtrcyqh905:V:0:0+0'",
+        "HNVSD:999:1+@211@",
+        "HIRMG:2:2+3060::Bitte beachten Sie die enthaltenen Warnungen/Hinweise'",
+        "HIRMS:3:2:3+3010::Keine Aufträge vorhanden'",
+        "HIRMS:4:2:4+3076::Starke Kundenauthentifizierung nicht notwendig'",
+        "HITAN:5:7:4+4++noref+***********'",
+        "'",
+        "HNHBS:6:1+6'"
+      ]
+    },
+    {
+      "index": 8,
+      "account": "#2",
+      "retry_of": null,
+      "sent": {
+        "jobs": [
+          "HKCSB:1"
+        ],
+        "tan": {
+          "process": "4",
+          "for": "HKCSB"
+        }
+      },
+      "answer": {
+        "message": [
+          {
+            "code": "3060",
+            "text": "Bitte beachten Sie die enthaltenen Warnungen/Hinweise"
+          }
+        ],
+        "segments": [
+          {
+            "job": "HKCSB",
+            "code": "3010",
+            "text": "Keine Aufträge vorhanden"
+          },
+          {
+            "job": "HKTAN",
+            "code": "3076",
+            "text": "Starke Kundenauthentifizierung nicht notwendig"
+          }
+        ]
+      },
+      "failed": false,
+      "error": null,
+      "notes": [],
+      "request": [
+        "HNHBK:1:3+000000000470+300+DIALOG0002+7'",
+        "HNVSK:998:3+PIN:2+998+1+1::IQUSODA7637+1:20261103:120000+2:2:13:@8@********:5:1+280:12345678:amtrcyqh905:V:0:0+0'",
+        "HNVSD:999:1+@284@",
+        "HNSHK:2:4+PIN:2+940+6287227+1+1+1::IQUSODA7637+1+1:20261103:120000+1:999:1+6:10:16+280:12345678:amtrcyqh905:S:0:0'",
+        "HKCSB:3:1+DE50123456780000000474:TESTDEFFXXX:0000000474::280:12345678+urn?:iso?:std?:iso?:20022?:tech?:xsd?:pain.001.001.09'",
+        "HKTAN:4:7+4+HKCSB'",
+        "HNSHA:5:2+6287227++********'",
+        "'",
+        "HNHBS:6:1+7'"
+      ],
+      "response": [
+        "HNHBK:1:3+000000000409+300+DIALOG0002+7+DIALOG0002:7'",
+        "HNVSK:998:3+PIN:2+998+1+1::IQUSODA7637+1:20251206:120000+2:2:13:@8@********:5:1+280:12345678:amtrcyqh905:V:0:0+0'",
+        "HNVSD:999:1+@211@",
+        "HIRMG:2:2+3060::Bitte beachten Sie die enthaltenen Warnungen/Hinweise'",
+        "HIRMS:3:2:3+3010::Keine Aufträge vorhanden'",
+        "HIRMS:4:2:4+3076::Starke Kundenauthentifizierung nicht notwendig'",
+        "HITAN:5:7:4+4++noref+***********'",
+        "'",
+        "HNHBS:6:1+7'"
+      ]
+    },
+    {
+      "index": 9,
+      "account": "#3",
+      "retry_of": null,
+      "sent": {
+        "jobs": [
+          "HKCDB:1"
+        ],
+        "tan": {
+          "process": "4",
+          "for": "HKCDB"
+        }
+      },
+      "answer": {
+        "message": [
+          {
+            "code": "3060",
+            "text": "Bitte beachten Sie die enthaltenen Warnungen/Hinweise"
+          }
+        ],
+        "segments": [
+          {
+            "job": "HKCDB",
+            "code": "3010",
+            "text": "Keine Aufträge vorhanden"
+          },
+          {
+            "job": "HKTAN",
+            "code": "3076",
+            "text": "Starke Kundenauthentifizierung nicht notwendig"
+          }
+        ]
+      },
+      "failed": false,
+      "error": null,
+      "notes": [],
+      "request": [
+        "HNHBK:1:3+000000000470+300+DIALOG0002+8'",
+        "HNVSK:998:3+PIN:2+998+1+1::IQUSODA7637+1:20261103:120000+2:2:13:@8@********:5:1+280:12345678:amtrcyqh905:V:0:0+0'",
+        "HNVSD:999:1+@284@",
+        "HNSHK:2:4+PIN:2+940+2512609+1+1+1::IQUSODA7637+1+1:20261103:120000+1:999:1+6:10:16+280:12345678:amtrcyqh905:S:0:0'",
+        "HKCDB:3:1+DE23123456780000000475:TESTDEFFXXX:0000000475::280:12345678+urn?:iso?:std?:iso?:20022?:tech?:xsd?:pain.001.001.09'",
+        "HKTAN:4:7+4+HKCDB'",
+        "HNSHA:5:2+2512609++********'",
+        "'",
+        "HNHBS:6:1+8'"
+      ],
+      "response": [
+        "HNHBK:1:3+000000000409+300+DIALOG0002+8+DIALOG0002:8'",
+        "HNVSK:998:3+PIN:2+998+1+1::IQUSODA7637+1:20251206:120000+2:2:13:@8@********:5:1+280:12345678:amtrcyqh905:V:0:0+0'",
+        "HNVSD:999:1+@211@",
+        "HIRMG:2:2+3060::Bitte beachten Sie die enthaltenen Warnungen/Hinweise'",
+        "HIRMS:3:2:3+3010::Keine Aufträge vorhanden'",
+        "HIRMS:4:2:4+3076::Starke Kundenauthentifizierung nicht notwendig'",
+        "HITAN:5:7:4+4++noref+***********'",
+        "'",
+        "HNHBS:6:1+8'"
+      ]
+    },
+    {
+      "index": 10,
+      "account": "#3",
+      "retry_of": null,
+      "sent": {
+        "jobs": [
+          "HKCSB:1"
+        ],
+        "tan": {
+          "process": "4",
+          "for": "HKCSB"
+        }
+      },
+      "answer": {
+        "message": [
+          {
+            "code": "3060",
+            "text": "Bitte beachten Sie die enthaltenen Warnungen/Hinweise"
+          }
+        ],
+        "segments": [
+          {
+            "job": "HKCSB",
+            "code": "3010",
+            "text": "Keine Aufträge vorhanden"
+          },
+          {
+            "job": "HKTAN",
+            "code": "3076",
+            "text": "Starke Kundenauthentifizierung nicht notwendig"
+          }
+        ]
+      },
+      "failed": false,
+      "error": null,
+      "notes": [],
+      "request": [
+        "HNHBK:1:3+000000000470+300+DIALOG0002+9'",
+        "HNVSK:998:3+PIN:2+998+1+1::IQUSODA7637+1:20261103:120000+2:2:13:@8@********:5:1+280:12345678:amtrcyqh905:V:0:0+0'",
+        "HNVSD:999:1+@284@",
+        "HNSHK:2:4+PIN:2+940+6095756+1+1+1::IQUSODA7637+1+1:20261103:120000+1:999:1+6:10:16+280:12345678:amtrcyqh905:S:0:0'",
+        "HKCSB:3:1+DE23123456780000000475:TESTDEFFXXX:0000000475::280:12345678+urn?:iso?:std?:iso?:20022?:tech?:xsd?:pain.001.001.09'",
+        "HKTAN:4:7+4+HKCSB'",
+        "HNSHA:5:2+6095756++********'",
+        "'",
+        "HNHBS:6:1+9'"
+      ],
+      "response": [
+        "HNHBK:1:3+000000000409+300+DIALOG0002+9+DIALOG0002:9'",
+        "HNVSK:998:3+PIN:2+998+1+1::IQUSODA7637+1:20251206:120000+2:2:13:@8@********:5:1+280:12345678:amtrcyqh905:V:0:0+0'",
+        "HNVSD:999:1+@211@",
+        "HIRMG:2:2+3060::Bitte beachten Sie die enthaltenen Warnungen/Hinweise'",
+        "HIRMS:3:2:3+3010::Keine Aufträge vorhanden'",
+        "HIRMS:4:2:4+3076::Starke Kundenauthentifizierung nicht notwendig'",
+        "HITAN:5:7:4+4++noref+***********'",
+        "'",
+        "HNHBS:6:1+9'"
+      ]
+    },
+    {
+      "index": 11,
+      "account": "#4",
+      "retry_of": null,
+      "sent": {
+        "jobs": [
+          "HKCDB:1"
+        ],
+        "tan": {
+          "process": "4",
+          "for": "HKCDB"
+        }
+      },
+      "answer": {
+        "message": [
+          {
+            "code": "3060",
+            "text": "Bitte beachten Sie die enthaltenen Warnungen/Hinweise"
+          }
+        ],
+        "segments": [
+          {
+            "job": "HKCDB",
+            "code": "3010",
+            "text": "Keine Aufträge vorhanden"
+          },
+          {
+            "job": "HKTAN",
+            "code": "3076",
+            "text": "Starke Kundenauthentifizierung nicht notwendig"
+          }
+        ]
+      },
+      "failed": false,
+      "error": null,
+      "notes": [],
+      "request": [
+        "HNHBK:1:3+000000000472+300+DIALOG0002+10'",
+        "HNVSK:998:3+PIN:2+998+1+1::IQUSODA7637+1:20261103:120000+2:2:13:@8@********:5:1+280:12345678:amtrcyqh905:V:0:0+0'",
+        "HNVSD:999:1+@284@",
+        "HNSHK:2:4+PIN:2+940+5516231+1+1+1::IQUSODA7637+1+1:20261103:120000+1:999:1+6:10:16+280:12345678:amtrcyqh905:S:0:0'",
+        "HKCDB:3:1+DE93123456780000000476:TESTDEFFXXX:0000000476::280:12345678+urn?:iso?:std?:iso?:20022?:tech?:xsd?:pain.001.001.09'",
+        "HKTAN:4:7+4+HKCDB'",
+        "HNSHA:5:2+5516231++********'",
+        "'",
+        "HNHBS:6:1+10'"
+      ],
+      "response": [
+        "HNHBK:1:3+000000000412+300+DIALOG0002+10+DIALOG0002:10'",
+        "HNVSK:998:3+PIN:2+998+1+1::IQUSODA7637+1:20251206:120000+2:2:13:@8@********:5:1+280:12345678:amtrcyqh905:V:0:0+0'",
+        "HNVSD:999:1+@211@",
+        "HIRMG:2:2+3060::Bitte beachten Sie die enthaltenen Warnungen/Hinweise'",
+        "HIRMS:3:2:3+3010::Keine Aufträge vorhanden'",
+        "HIRMS:4:2:4+3076::Starke Kundenauthentifizierung nicht notwendig'",
+        "HITAN:5:7:4+4++noref+***********'",
+        "'",
+        "HNHBS:6:1+10'"
+      ]
+    },
+    {
+      "index": 12,
+      "account": "#4",
+      "retry_of": null,
+      "sent": {
+        "jobs": [
+          "HKCSB:1"
+        ],
+        "tan": {
+          "process": "4",
+          "for": "HKCSB"
+        }
+      },
+      "answer": {
+        "message": [
+          {
+            "code": "3060",
+            "text": "Bitte beachten Sie die enthaltenen Warnungen/Hinweise"
+          }
+        ],
+        "segments": [
+          {
+            "job": "HKCSB",
+            "code": "3010",
+            "text": "Keine Aufträge vorhanden"
+          },
+          {
+            "job": "HKTAN",
+            "code": "3076",
+            "text": "Starke Kundenauthentifizierung nicht notwendig"
+          }
+        ]
+      },
+      "failed": false,
+      "error": null,
+      "notes": [],
+      "request": [
+        "HNHBK:1:3+000000000472+300+DIALOG0002+11'",
+        "HNVSK:998:3+PIN:2+998+1+1::IQUSODA7637+1:20261103:120000+2:2:13:@8@********:5:1+280:12345678:amtrcyqh905:V:0:0+0'",
+        "HNVSD:999:1+@284@",
+        "HNSHK:2:4+PIN:2+940+8612038+1+1+1::IQUSODA7637+1+1:20261103:120000+1:999:1+6:10:16+280:12345678:amtrcyqh905:S:0:0'",
+        "HKCSB:3:1+DE93123456780000000476:TESTDEFFXXX:0000000476::280:12345678+urn?:iso?:std?:iso?:20022?:tech?:xsd?:pain.001.001.09'",
+        "HKTAN:4:7+4+HKCSB'",
+        "HNSHA:5:2+8612038++********'",
+        "'",
+        "HNHBS:6:1+11'"
+      ],
+      "response": [
+        "HNHBK:1:3+000000000412+300+DIALOG0002+11+DIALOG0002:11'",
+        "HNVSK:998:3+PIN:2+998+1+1::IQUSODA7637+1:20251206:120000+2:2:13:@8@********:5:1+280:12345678:amtrcyqh905:V:0:0+0'",
+        "HNVSD:999:1+@211@",
+        "HIRMG:2:2+3060::Bitte beachten Sie die enthaltenen Warnungen/Hinweise'",
+        "HIRMS:3:2:3+3010::Keine Aufträge vorhanden'",
+        "HIRMS:4:2:4+3076::Starke Kundenauthentifizierung nicht notwendig'",
+        "HITAN:5:7:4+4++noref+***********'",
+        "'",
+        "HNHBS:6:1+11'"
+      ]
+    },
+    {
+      "index": 13,
+      "account": null,
+      "retry_of": null,
+      "sent": {
+        "jobs": [
+          "HKEND:1"
+        ],
+        "tan": null
+      },
+      "answer": {
+        "message": [
+          {
+            "code": "0100",
+            "text": "Dialog beendet"
+          }
+        ],
+        "segments": [
+          {
+            "job": "HKEND",
+            "code": "0020",
+            "text": "Auftrag ausgeführt"
+          }
+        ]
+      },
+      "failed": false,
+      "error": null,
+      "notes": [],
+      "request": [
+        "HNHBK:1:3+000000000352+300+DIALOG0002+12'",
+        "HNVSK:998:3+PIN:2+998+1+1::IQUSODA7637+1:20261103:120000+2:2:13:@8@********:5:1+280:12345678:amtrcyqh905:V:0:0+0'",
+        "HNVSD:999:1+@163@",
+        "HNSHK:2:4+PIN:2+940+2905645+1+1+1::IQUSODA7637+1+1:20261103:120000+1:999:1+6:10:16+280:12345678:amtrcyqh905:S:0:0'",
+        "HKEND:3:1+DIALOG0002'",
+        "HNSHA:4:2+2905645++********'",
+        "'",
+        "HNHBS:5:1+12'"
+      ],
+      "response": [
+        "HNHBK:1:3+000000000268+300+DIALOG0002+12+DIALOG0002:12'",
+        "HNVSK:998:3+PIN:2+998+1+1::IQUSODA7637+1:20251206:120000+2:2:13:@8@********:5:1+280:12345678:amtrcyqh905:V:0:0+0'",
+        "HNVSD:999:1+@68@",
+        "HIRMG:2:2+0100::Dialog beendet'",
+        "HIRMS:3:2:3+0020::Auftrag ausgeführt'",
+        "'",
+        "HNHBS:4:1+12'"
+      ]
+    }
+  ]
+}

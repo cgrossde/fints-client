@@ -272,6 +272,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     AnyResume::Open(_) => unreachable!(),
                     AnyResume::Transfer(_) => return Err("a frozen transfer".into()),
                     AnyResume::InstantStatus(_) => return Err("a frozen instant status".into()),
+                    AnyResume::OrderChange(_) | AnyResume::OrderDelete(_) => {
+                        return Err("a frozen order change or delete".into());
+                    }
+                    AnyResume::StandingOrders(r) => resume_job(&mut dialog, &challenge, r, freeze)
+                        .await?
+                        .is_some(),
+                    AnyResume::ScheduledTransfers(r) => {
+                        resume_job(&mut dialog, &challenge, r, freeze)
+                            .await?
+                            .is_some()
+                    }
                 };
                 if !done {
                     return save_frozen(dialog, path);

@@ -75,6 +75,16 @@ pub enum TransferField {
     Amount,
     Purpose,
     EndToEndId,
+    /// A scheduled transfer's execution date.
+    ExecutionDate,
+    /// The listed order's "Auftragsidentifikation".
+    OrderId,
+    /// A standing order's unit, interval or execution day.
+    Schedule,
+    /// A standing order's first execution.
+    FirstExecution,
+    /// A standing order's last execution.
+    LastExecution,
 }
 
 impl fmt::Display for TransferField {
@@ -88,6 +98,11 @@ impl fmt::Display for TransferField {
             Self::Amount => "amount",
             Self::Purpose => "purpose",
             Self::EndToEndId => "end_to_end_id",
+            Self::ExecutionDate => "execution_date",
+            Self::OrderId => "order_id",
+            Self::Schedule => "schedule",
+            Self::FirstExecution => "first_execution",
+            Self::LastExecution => "last_execution",
         })
     }
 }
@@ -108,6 +123,28 @@ pub enum InvalidReason {
     NoIban,
     /// No debtor name given and none in the UPD.
     NoName,
+    /// The bank does not let this order (or this field of it) change: the
+    /// listed order says "Auftrag änderbar" or "löschbar" `N`.
+    NotChangeable,
+    /// The bank does not offer the change or delete (no HICSAS, HICSLS,
+    /// HICDNS, HICDLS), or this interval or execution day (HICDNS).
+    NotOffered,
+    /// A date outside the bank's lead time (HICSAS, HICDNS: today + min
+    /// to today + max days).
+    OutsideLeadTime,
+    /// A standing order's schedule that does not hold together: a weekday
+    /// for a monthly order (or a day of the month for a weekly one), a
+    /// first execution that is not an execution day of the schedule, a
+    /// last execution before the first or in the past.
+    OffSchedule,
+    /// The listed order's purpose is structured (a creditor reference,
+    /// `Strd`); the library writes only free text, so a change or a delete
+    /// with the order data would send it altered. Change or delete the
+    /// order in the bank's own banking.
+    StructuredPurpose,
+    /// The bank listed the order without an order ID: it cannot be
+    /// changed or deleted.
+    Missing,
 }
 
 impl From<Invalid> for InvalidReason {
@@ -125,6 +162,14 @@ impl fmt::Display for InvalidReason {
             Self::Precision => f.write_str("at most two decimals"),
             Self::NoIban => f.write_str("the account has no IBAN"),
             Self::NoName => f.write_str("no account holder name known; give one"),
+            Self::NotChangeable => f.write_str("the bank does not let this order change"),
+            Self::NotOffered => f.write_str("the bank does not offer this"),
+            Self::OutsideLeadTime => f.write_str("outside the bank's lead time"),
+            Self::OffSchedule => f.write_str("does not fit the order's schedule"),
+            Self::StructuredPurpose => {
+                f.write_str("is a structured creditor reference, which this library cannot send")
+            }
+            Self::Missing => f.write_str("the bank listed none"),
         }
     }
 }
@@ -215,6 +260,7 @@ impl CheckedTransfer {
             purpose: &self.purpose,
             end_to_end_id: &self.end_to_end_id,
             instant,
+            execution_date: None,
         }
     }
 }
@@ -269,9 +315,36 @@ impl Transfer {
         })
     }
 
+    /// [`check`](Self::check) for an order the bank already holds, listed
+    /// as `listed`: a text, amount or end-to-end ID equal to the listed one
+    /// is taken as the bank gave it, unchecked. Web banking and older
+    /// channels store orders our rules for a new transfer would refuse
+    /// (a character outside the SEPA text set, a longer purpose), and such
+    /// an order must still be changeable in its other fields and
+    /// deletable (Messages C.10.2.2.4, C.10.2.3.6: the order data serves
+    /// the bank's plausibility check). IBAN and BIC are still parsed.
+    pub(crate) fn check_against(
+        &self,
+        listed: &Transfer,
+        upd_holder: Option<&str>,
+    ) -> Result<CheckedTransfer, InvalidTransfer> {
+        self.check_inner(Some(listed), upd_holder, || {
+            generate_reference(jiff::Timestamp::now(), &mut rand::rng())
+        })
+    }
+
     /// [`check`](Self::check) with the generator of the end-to-end ID given.
     fn check_with(
         &self,
+        upd_holder: Option<&str>,
+        generate_id: impl FnOnce() -> String,
+    ) -> Result<CheckedTransfer, InvalidTransfer> {
+        self.check_inner(None, upd_holder, generate_id)
+    }
+
+    fn check_inner(
+        &self,
+        listed: Option<&Transfer>,
         upd_holder: Option<&str>,
         generate_id: impl FnOnce() -> String,
     ) -> Result<CheckedTransfer, InvalidTransfer> {
@@ -286,16 +359,27 @@ impl Transfer {
             .as_deref()
             .or(upd_holder.filter(|h| !h.trim().is_empty()))
             .ok_or(invalid(F::DebtorName, InvalidReason::NoName))?;
-        check_text(debtor_name, MAX_NAME, true).map_err(|r| invalid(F::DebtorName, r))?;
-        check_text(&self.payee_name, MAX_NAME, true).map_err(|r| invalid(F::PayeeName, r))?;
+        let listed_debtor = listed.is_some_and(|l| l.debtor_name.as_deref() == Some(debtor_name));
+        if !listed_debtor {
+            check_text(debtor_name, MAX_NAME, true).map_err(|r| invalid(F::DebtorName, r))?;
+        }
+        if !listed.is_some_and(|l| l.payee_name == self.payee_name) {
+            check_text(&self.payee_name, MAX_NAME, true).map_err(|r| invalid(F::PayeeName, r))?;
+        }
         let payee_iban = Iban::parse(&self.payee_iban).map_err(|r| invalid(F::PayeeIban, r))?;
         let payee_bic = match &self.payee_bic {
             Some(bic) => Some(Bic::parse(bic).map_err(|r| invalid(F::PayeeBic, r))?),
             None => None,
         };
-        check_amount(self.amount).map_err(|r| invalid(F::Amount, r))?;
-        check_text(&self.purpose, MAX_PURPOSE, false).map_err(|r| invalid(F::Purpose, r))?;
-        if let Some(id) = &self.end_to_end_id {
+        if !listed.is_some_and(|l| l.amount == self.amount) {
+            check_amount(self.amount).map_err(|r| invalid(F::Amount, r))?;
+        }
+        if !listed.is_some_and(|l| l.purpose == self.purpose) {
+            check_text(&self.purpose, MAX_PURPOSE, false).map_err(|r| invalid(F::Purpose, r))?;
+        }
+        if let Some(id) = &self.end_to_end_id
+            && !listed.is_some_and(|l| l.end_to_end_id.as_ref() == Some(id))
+        {
             check_reference(id).map_err(|r| invalid(F::EndToEndId, r))?;
         }
         Ok(CheckedTransfer {

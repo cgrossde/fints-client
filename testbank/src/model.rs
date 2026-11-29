@@ -86,6 +86,111 @@ pub struct BankModel {
     /// How the bank answers a wrong typed TAN. Default: two wrong TANs
     /// kept, the third ends the order ([`WrongTanModel::default`]).
     pub wrong_tan: WrongTanModel,
+    /// Standing orders and scheduled transfers (HKCDB, HKCSB); `None`: the
+    /// bank lists none. The jobs themselves (versions, HIPINS, TAN rule,
+    /// page size) are entries of [`BankModel::jobs`].
+    pub standing: Option<StandingModel>,
+}
+
+/// The standing orders and scheduled transfers the bank lists, and the
+/// parameter segments that announce them. Every name, IBAN and amount is
+/// synthetic.
+#[derive(Debug, Clone, Default)]
+pub struct StandingModel {
+    /// The pain.001 namespace of the listed orders, also their HICDB/HICSB
+    /// descriptor. A request whose descriptors do not name it gets `9210`.
+    pub pain: &'static str,
+    /// What a listed standing order's `ReqdExctnDt` holds.
+    pub reqd_exctn_dt: ReqdExctnDt,
+    pub standing: Vec<ListedStandingOrder>,
+    pub scheduled: Vec<ListedScheduledTransfer>,
+    /// The last page also carries `3041` (national orders exist).
+    pub answer_3041: bool,
+    /// Parameter segments as the bank sends them: code, version, body
+    /// after the head (`HICDBS`, `1`, `1+1+0+N`).
+    pub params: Vec<(&'static str, u16, &'static str)>,
+    /// HKCDB and HKCSB on an account whose UPD does not list them: `None`
+    /// gets the test bank's not-allowed answer; `Some(text)` gets `9380`
+    /// twice, the generic text and this one, as comdirect answers on its
+    /// clearing account (live 2026-11-29).
+    pub outside_upd: Option<&'static str>,
+    /// The order's first-execution date element (Dauerauftragsdetails)
+    /// carries the next execution instead, as DKB sends it (live
+    /// 2026-11-29: every listed order's first date lay ahead).
+    pub first_is_next: bool,
+    /// HKCSA, HKCDN: the changed order gets a new order ID (`<old>-1`),
+    /// and HICSA/HICDN name both (Messages C.10.2.2.2, C.10.2.3.2
+    /// "Auftragsidentifikation alt"). Whether a bank does is open (plan
+    /// item 6).
+    pub new_order_id_on_change: bool,
+    /// HKCSA, HKCDN with the payee as listed: HKVPP is answered `3091`
+    /// ("VOP-Ausführungsauftrag nicht benötigt") with no result, and the
+    /// TAN follows in the same answer without HKVPA, as DKB does (live
+    /// 2026-12-01).
+    pub payee_check_skipped_when_unchanged: bool,
+}
+
+/// What `ReqdExctnDt` of a listed standing order holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ReqdExctnDt {
+    /// The next execution, as `<Dt>`.
+    #[default]
+    Next,
+    /// The first execution.
+    First,
+    /// 1999-01-01.
+    Placeholder,
+}
+
+/// One listed standing order.
+#[derive(Debug, Clone)]
+pub struct ListedStandingOrder {
+    /// The account's number ([`Account::number`]).
+    pub account: &'static str,
+    pub order_id: Option<&'static str>,
+    pub payee_name: &'static str,
+    pub payee_iban: String,
+    pub amount: &'static str,
+    pub purpose: &'static str,
+    /// "Dauerauftragdetails": first execution, `M` or `W`, every n, day
+    /// code (1–30, 97–99 monthly; 1–7 weekly), last execution.
+    pub first: jiff::civil::Date,
+    pub unit: &'static str,
+    pub interval: u8,
+    pub day: u8,
+    pub last: Option<jiff::civil::Date>,
+    /// The next execution, for [`ReqdExctnDt::Next`].
+    pub next: jiff::civil::Date,
+    pub changeable: Option<bool>,
+    pub deletable: Option<bool>,
+    /// The pain.001 names another currency than EUR: the client cannot
+    /// read the order.
+    pub unreadable: bool,
+}
+
+/// "Dauerauftragdetails" as an HKCDN sent them; the first date clamped to
+/// the month.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SentDetails {
+    pub first: Date,
+    pub unit: String,
+    pub interval: u8,
+    pub day: u8,
+    pub last: Option<Date>,
+}
+
+/// One listed scheduled transfer.
+#[derive(Debug, Clone)]
+pub struct ListedScheduledTransfer {
+    pub account: &'static str,
+    pub order_id: Option<&'static str>,
+    pub payee_name: &'static str,
+    pub payee_iban: String,
+    pub amount: &'static str,
+    pub purpose: &'static str,
+    pub date: jiff::civil::Date,
+    pub changeable: Option<bool>,
+    pub deletable: Option<bool>,
 }
 
 /// How the bank answers a wrong typed TAN (HKTAN process 2). PIN/TAN
@@ -730,10 +835,13 @@ pub enum OnMatch {
     Always3945,
 }
 
-/// A payment the bank executed (after the TAN, or on an SCA waiver).
+/// A payment the bank executed (after the TAN, or on an SCA waiver), or
+/// a change (`HKCSA`) or delete (`HKCSL`) of a listed order it carried
+/// out. Later listings show the orders with these applied.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Payment {
-    /// The order segment: `HKCCS` or `HKIPZ`.
+    /// The order segment: `HKCCS`, `HKIPZ`, `HKCSA`, `HKCSL`, `HKCDN` or
+    /// `HKCDL`.
     pub order: &'static str,
     /// Segment version of the order.
     pub version: u16,
@@ -753,8 +861,18 @@ pub struct Payment {
     pub instant: bool,
     /// HKIPZ converted to a standard transfer (3270).
     pub converted: bool,
-    /// "Auftragsidentifikation" the bank gave an HKIPZ.
+    /// "Auftragsidentifikation" the bank gave an HKIPZ; for HKCSA, HKCSL,
+    /// HKCDN and HKCDL the listed order's.
     pub order_id: Option<String>,
+    /// HKCSA: the order ID the bank gave the changed order, when it gives
+    /// a new one ([`StandingModel::new_order_id_on_change`]).
+    pub new_order_id: Option<String>,
+    /// `RmtInf/Ustrd` as sent; empty without one.
+    pub purpose: String,
+    /// HKCSA: the new execution date (`ReqdExctnDt`).
+    pub execution_date: Option<Date>,
+    /// HKCDN: the "Dauerauftragdetails" sent.
+    pub details: Option<SentDetails>,
     /// The VOP-ID the order was released with, if the check ran.
     pub vop_id: Option<Vec<u8>>,
     /// HKIPS status queries answered so far.
@@ -819,6 +937,7 @@ impl Default for BankModel {
             accept_unknown_system_ids: false,
             filter_by_range: false,
             hispas_national: None,
+            standing: None,
             not_allowed_code: "9210",
             not_allowed_text: "Konto ungültig oder nicht für diesen Auftrag freigegeben",
             check_order: CheckOrder::TanFirst,

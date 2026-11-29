@@ -16,7 +16,7 @@ The caller owns all state ([architecture.md](architecture.md) §1 and §2.2). Tw
 
 ## 2. Format
 
-- **Envelope.** Each stored type carries `format` as a string, as the trace does: `fints-client-session/2` (`SESSION_STATE_FORMAT`) and `fints-client-paused/4` (`PAUSED_DIALOG_FORMAT`). The tag is a unit type whose `Deserialize` accepts exactly its string, so the check holds for every serde format. Any other value, older or newer, fails; `from_json` maps that to `FinTSError::StateFormat { found, expected }`. No migration, no `serde(default)`, `deny_unknown_fields`. The number changes with any change to the shape.
+- **Envelope.** Each stored type carries `format` as a string, as the trace does: `fints-client-session/2` (`SESSION_STATE_FORMAT`) and `fints-client-paused/5` (`PAUSED_DIALOG_FORMAT`). The tag is a unit type whose `Deserialize` accepts exactly its string, so the check holds for every serde format. Any other value, older or newer, fails; `from_json` maps that to `FinTSError::StateFormat { found, expected }`. No migration, no `serde(default)`, `deny_unknown_fields`. The number changes with any change to the shape.
 - **Encoding.** Both types derive `Serialize`/`Deserialize` (the caller picks JSON, CBOR, ...) and offer `to_json`/`from_json` as the default.
 - **Never stored:** PIN, TAN, transport, quirk chain, product ID, any `Instant`. The bank client (URL, profile, product ID) and the PIN are passed in again on `thaw`.
 - **Stored but sensitive:** user ID, system ID, UPD (IBANs, names), dialog ID, task reference, challenge text and HHD-UC/photo data (may name payee and amount), and for a paused transfer the payee names, IBANs and amounts. The module docs say "store encrypted"; integrity is the caller's storage.
@@ -59,9 +59,9 @@ impl PausedDialog {
 impl AnyResume { pub fn kind(&self) -> ResumeKind; }
 ```
 
-- **`freeze`** consumes the dialog, so no live copy can send the same message number. It works on `Open` and `Paused` and sends nothing. An ended dialog fails with `DialogEnded`; a dialog whose transfer request was dropped fails with `PaymentOutcomeUnknown`.
+- **`freeze`** consumes the dialog, so no live copy can send the same message number. It works on `Open` and `Paused` and sends nothing. An ended dialog fails with `DialogEnded`; a dialog whose transfer request was dropped fails with `PaymentOutcomeUnknown` (`OrderOutcomeUnknown` for the delete of a scheduled transfer or standing order).
 - **`thaw`** checks, before sending anything: format (on deserialize), `blz` and `url` against the client, `user_id` against the credentials (else `PausedDialogMismatch { field }`, a `ClientFault`). It builds the protocol dialog through the client (its transport, product ID, default quirks) with the stored parameters, dialog ID and message number. The next message carries the same dialog ID and `message_number`. The thawed dialog is `Paused` on the same job, or `Open`.
-- **`AnyResume`** has one variant per job: `Open`, `Balance`, `Transactions`, `Holdings`, `DepotTransactions`, `CreditCard`, `DepotHistory`, `Transfer`, `InstantStatus`, each holding the typed `Resume<T>`. `kind()` returns the matching `ResumeKind` without matching every variant. Take `pending()` before `thaw`, which consumes the value.
+- **`AnyResume`** has one variant per job: `Open`, `Balance`, `Transactions`, `Holdings`, `DepotTransactions`, `Transfer`, `InstantStatus`, `StandingOrders`, `ScheduledTransfers`, `OrderChange` (`Resume<OrderChanged>`), `OrderDelete` (`Resume<OrderDeleted>`; both for scheduled transfers and standing orders), each holding the typed `Resume<T>`. `kind()` returns the matching `ResumeKind` without matching every variant. Take `pending()` before `thaw`, which consumes the value.
 
 `examples/sync_accounts.rs` shows the flow: at a TAN prompt `dialog.freeze()?.to_json()?`; on the next run `PausedDialog::from_json`, `pending()` for the ticket, `Dialog::thaw`, then `poll`/`submit_tan` by variant.
 

@@ -22,7 +22,8 @@ use std::collections::BTreeMap;
 
 use crate::model::{
     Account, BankModel, Booking, CheckOrder, Customer, Delivery, InstantStatusModel, JobSpec,
-    LoginSca, OnMatch, Payee, PaymentsModel, ResultAs, TanMethod, TanRule, VopModel, date, iban_de,
+    ListedScheduledTransfer, ListedStandingOrder, LoginSca, OnMatch, Payee, PaymentsModel,
+    ReqdExctnDt, ResultAs, StandingModel, TanMethod, TanRule, VopModel, date, iban_de,
 };
 
 /// A profile constructor.
@@ -192,6 +193,70 @@ fn payments_with_registry(blz: &str) -> PaymentsModel {
     }
 }
 
+/// Synthetic standing orders and scheduled transfers on account `number`:
+/// a monthly order with an ID, a weekly one without, one scheduled
+/// transfer. Payees at another (synthetic) bank code.
+fn listed_orders(number: &'static str, pain: &'static str) -> StandingModel {
+    let payee = iban_de("87654321", "0000000042");
+    StandingModel {
+        pain,
+        reqd_exctn_dt: ReqdExctnDt::Next,
+        standing: vec![
+            ListedStandingOrder {
+                account: number,
+                order_id: Some("DA0001"),
+                payee_name: "Anna Beispiel",
+                payee_iban: payee.clone(),
+                amount: "1.00",
+                purpose: "Testauftrag monatlich",
+                first: date(2026, 1, 15),
+                unit: "M",
+                interval: 1,
+                day: 15,
+                last: None,
+                next: date(2026, 7, 15),
+                changeable: Some(true),
+                deletable: Some(true),
+                unreadable: false,
+            },
+            ListedStandingOrder {
+                account: number,
+                order_id: None,
+                payee_name: "Berta Maria Muster",
+                payee_iban: iban_de("87654321", "0000000043"),
+                amount: "2.50",
+                purpose: "Testauftrag woechentlich",
+                first: date(2026, 6, 1),
+                unit: "W",
+                interval: 2,
+                day: 5,
+                last: Some(date(2026, 12, 31)),
+                next: date(2026, 6, 19),
+                changeable: None,
+                deletable: None,
+                unreadable: false,
+            },
+        ],
+        scheduled: vec![ListedScheduledTransfer {
+            account: number,
+            order_id: Some("TU0001"),
+            payee_name: "Anna Beispiel",
+            payee_iban: payee,
+            amount: "1.00",
+            purpose: "Testueberweisung terminiert",
+            date: date(2026, 8, 3),
+            changeable: Some(true),
+            deletable: Some(true),
+        }],
+        answer_3041: false,
+        params: Vec::new(),
+        outside_upd: None,
+        first_is_next: false,
+        new_order_id_on_change: false,
+        payee_check_skipped_when_unchanged: false,
+    }
+}
+
 /// Account jobs of a DKB current account (live 2026-11-20, UPD): the first
 /// two also allow HKCCM and HKCME (card top-up orders).
 const DKB_GIRO_JOBS: [&str; 33] = [
@@ -239,6 +304,27 @@ const DKB_GIRO_JOBS: [&str; 33] = [
 ///   HKVPP, HKVPA and HKIPS `N` (live 2026-11-17, BPD). Unverified, default
 ///   path: the result comes as pain.002, a match is followed by HKVPA with
 ///   the TAN ([`OnMatch::Require`]).
+///
+/// - **Standing orders, scheduled transfers:** HICDBS 1 and 2 (the model
+///   offers 1), HICDNS 1, HICDLS 1 and 2, HICSAS 1, HICSBS 1, HICSLS 1, as
+///   recorded; HIPINS `J` for HKCDB, HKCDN, HKCDL, HKCSB, HKCSA, HKCSL;
+///   HISPAS formats pain.001.001.03 and .09, so the client asks for .09
+///   (live 2026-11-17, BPD). Listing (live 2026-11-29, seven orders on two
+///   accounts): answered in pain.001.001.09 on one page each, no 3040 or
+///   3041; HKTAN is sent and answered 3076, no challenge
+///   ([`TanRule::AsHipins`]); an account without orders gets 3010; the
+///   first-date element holds the next execution
+///   ([`StandingModel::first_is_next`]) and `ReqdExctnDt` (as `<Dt>`) no
+///   future date, so the next date is computed. Modelled as 1999-01-01
+///   ([`ReqdExctnDt::Placeholder`]); whether it is that or a past date,
+///   the masked trace does not tell (unverified). No changeable or
+///   deletable flags, order IDs as UUIDs (synthetic here). A scheduled
+///   transfer made in web banking is listed.
+///   Change and delete (live 2026-12-01): HKVPP for a change with the
+///   listed payee gets 3091 and no result, the TAN follows without HKVPA
+///   ([`StandingModel::payee_check_skipped_when_unchanged`]); HKCDL and
+///   HKCSL without order data get 0020 and 3076, no TAN
+///   ([`TanRule::Exempt`]).
 ///
 /// Customer, accounts, balances and bookings are synthetic.
 pub fn dkb() -> BankModel {
@@ -292,6 +378,21 @@ pub fn dkb() -> BankModel {
         },
     );
     jobs.insert("HKWPD", JobSpec::new(&[6]));
+    jobs.insert("HKCDB", with_tan(&[1]));
+    jobs.insert("HKCSB", with_tan(&[1]));
+    jobs.insert("HKCDN", with_tan(&[1]));
+    jobs.insert("HKCSA", with_tan(&[1]));
+    // HIPINS `J`, but a delete went through without a challenge: 0020
+    // and 3076 (live 2026-12-01).
+    for code in ["HKCDL", "HKCSL"] {
+        jobs.insert(
+            code,
+            JobSpec {
+                server_tan: TanRule::Exempt,
+                ..with_tan(&[1])
+            },
+        );
+    }
 
     let mut model = BankModel {
         blz: blz.into(),
@@ -352,7 +453,42 @@ pub fn dkb() -> BankModel {
         }),
         ..payments_with_registry(blz)
     });
+    model.standing = Some(StandingModel {
+        params: vec![
+            ("HICDBS", 1, "1+1+0+N"),
+            ("HICDLS", 1, "1+1+0+1:30:N:N"),
+            (
+                "HICDNS",
+                1,
+                "1+1+0+0:0:30:N:N:J:J:J:J:J:J:J:0102030612:010203040506070809101112131415161718192021222324252627282930",
+            ),
+            ("HICSAS", 1, "1+1+0+1:360"),
+            ("HICSBS", 1, "1+1+0+N:N"),
+            ("HICSLS", 1, "1+1+0+N"),
+        ],
+        reqd_exctn_dt: ReqdExctnDt::Placeholder,
+        first_is_next: true,
+        payee_check_skipped_when_unchanged: true,
+        ..dkb_orders(listed_orders("0000000201", PAIN001_09))
+    });
     model
+}
+
+/// DKB's listed orders: no changeable or deletable flags, UUID order IDs
+/// (live 2026-11-29; the IDs here are synthetic).
+fn dkb_orders(mut s: StandingModel) -> StandingModel {
+    let ids = [
+        "00000000-0000-3000-8000-000000000001",
+        "00000000-0000-3000-8000-000000000002",
+    ];
+    for (o, id) in s.standing.iter_mut().zip(ids) {
+        (o.order_id, o.changeable, o.deletable) = (Some(id), None, None);
+    }
+    for o in &mut s.scheduled {
+        (o.order_id, o.changeable, o.deletable) =
+            (Some("00000000-0000-3000-8000-000000000003"), None, None);
+    }
+    s
 }
 
 /// pain.001 descriptors as the banks list them.
@@ -392,6 +528,17 @@ const PAIN001_09: &str = "urn:iso:std:iso:20022:tech:xsd:pain.001.001.09";
 ///   HIPINS: HKCCS and HKIPZ `J`, HKIPS `N`, HKVPP and HKVPA not listed
 ///   (live 2026-11-17, BPD). Unverified, default path: result as pain.002,
 ///   HKVPA with the TAN after a match.
+///
+/// - **Standing orders, scheduled transfers:** HICDBS 1, HICDNS 1, HICDLS
+///   1, HICSAS 1, HICSBS 1, HICSLS 1 as recorded; HIPINS `N` for HKCDB and
+///   HKCSB, `J` for HKCDN, HKCDL, HKCSA, HKCSL (live 2026-11-17, BPD). The
+///   clearing account's UPD lists none of them (live 2026-11-17, UPD).
+///   On the clearing account both are refused: HIRMG 9050, HIRMS 9380
+///   twice, the second "Terminueberweisung-Auftragstyp ohne Girokonto …
+///   nicht zulaessig" ([`StandingModel::outside_upd`]; live 2026-11-29,
+///   no TAN). A current account was not tried: its listing (pain.001.003.03,
+///   `ReqdExctnDt`, paging) is unverified, the synthetic orders are kept
+///   for it.
 ///
 /// Customer, accounts, balances, bookings and holdings are synthetic.
 pub fn comdirect() -> BankModel {
@@ -441,6 +588,11 @@ pub fn comdirect() -> BankModel {
         },
     );
     jobs.insert("HKWPD", JobSpec::new(&[5]));
+    jobs.insert("HKCDB", JobSpec::new(&[1]));
+    jobs.insert("HKCSB", JobSpec::new(&[1]));
+    for code in ["HKCDN", "HKCDL", "HKCSA", "HKCSL"] {
+        jobs.insert(code, with_tan(&[1]));
+    }
 
     let mut model = BankModel {
         blz: blz.into(),
@@ -507,6 +659,25 @@ pub fn comdirect() -> BankModel {
     if let Some(job) = model.jobs.get_mut("HKCCS") {
         job.server_tan = TanRule::Exempt;
     }
+    model.standing = Some(StandingModel {
+        params: vec![
+            ("HICSAS", 1, "999+1+0+1:365"),
+            ("HICSBS", 1, "999+1+0+N:N"),
+            ("HICSLS", 1, "999+1+0+J"),
+            ("HICDBS", 1, "999+1+0+N"),
+            (
+                "HICDNS",
+                1,
+                "999+1+0+0:1:365:J:J:J:J:J:J:J:J:J:0102030612:010203040506070809101112131415161718192021222324252627282930:01:12345",
+            ),
+            ("HICDLS", 1, "999+1+0+1:1:N:N"),
+        ],
+        outside_upd: Some("Terminueberweisung-Auftragstyp ohne Girokonto nicht zulaessig."),
+        ..listed_orders(
+            "0000000301",
+            "urn:iso:std:iso:20022:tech:xsd:pain.001.003.03",
+        )
+    });
     model
 }
 

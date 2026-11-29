@@ -8,14 +8,16 @@ use jiff::civil::Date;
 
 use crate::codec::defs::common::{Kik1, Kti1, Ktv3};
 use crate::codec::defs::{
-    HkCaz1, HkCcs1, HkEnd1, HkIdn2, HkIps1, HkIpz1, HkIpz2, HkKaz5, HkKaz6, HkKaz7, HkSal5, HkSal6,
-    HkSal7, HkSal8, HkSyn3, HkTan5, HkTan6, HkTan7, HkVpa1, HkVpp1, HkVvb3, HkWdu5, HkWpd5, HkWpd6,
-    SupportedCamtMessages1, SupportedPainMessages1, SupportedPaymentStatusReports1,
+    HkCaz1, HkCcs1, HkCdb1, HkCdl1, HkCdn1, HkCsa1, HkCsb1, HkCsl1, HkEnd1, HkIdn2, HkIps1, HkIpz1,
+    HkIpz2, HkKaz5, HkKaz6, HkKaz7, HkSal5, HkSal6, HkSal7, HkSal8, HkSyn3, HkTan5, HkTan6, HkTan7,
+    HkVpa1, HkVpp1, HkVvb3, HkWdu5, HkWpd5, HkWpd6, StandingOrderDetails3, SupportedCamtMessages1,
+    SupportedPainMessages1, SupportedPaymentStatusReports1,
 };
 use crate::codec::{An, Bin, Code, Cur, Dat, Dig, Id, Jn, Num, RawSegment};
 use crate::error::{AddressingReason, FinTSError, Result};
 use crate::protocol::Account;
 use crate::segments::{encode, not_addressable, unbuildable, verbatim};
+use crate::standing::OrderDetails;
 
 /// HKTAN versions this client builds (`hktan`).
 pub(crate) const HKTAN_VERSIONS: &[u16] = &[5, 6, 7];
@@ -522,6 +524,190 @@ pub(crate) fn hkips(
             number,
         ),
         _ => Err(unbuildable("HKIPS", version)),
+    }
+}
+
+/// The pain.001 descriptors of a listing request, in the bank's spelling.
+fn pain_formats(descriptors: &[String]) -> Result<SupportedPainMessages1> {
+    Ok(SupportedPainMessages1 {
+        descriptors: descriptors
+            .iter()
+            .map(|d| verbatim::<An>(d, "SEPA descriptor"))
+            .collect::<Result<_>>()?,
+    })
+}
+
+/// HKCDB v1: the standing orders of an account (Messages C.10.2.3.4). No
+/// order ID (all orders) and no maximum count.
+pub(crate) fn hkcdb(
+    number: u16,
+    version: u16,
+    account: &Account,
+    descriptors: &[String],
+    touchdown: Option<&str>,
+) -> Result<RawSegment> {
+    match version {
+        1 => encode(
+            &HkCdb1 {
+                account: kti(account, "HKCDB", version)?,
+                formats: pain_formats(descriptors)?,
+                order_id: None,
+                max_entries: None,
+                touchdown: touchdown_point(touchdown)?,
+            },
+            number,
+        ),
+        _ => Err(unbuildable("HKCDB", version)),
+    }
+}
+
+/// HKCSB v1: the scheduled transfers of an account (Messages
+/// C.10.2.2.3). No period and no maximum count.
+pub(crate) fn hkcsb(
+    number: u16,
+    version: u16,
+    account: &Account,
+    descriptors: &[String],
+    touchdown: Option<&str>,
+) -> Result<RawSegment> {
+    match version {
+        1 => encode(
+            &HkCsb1 {
+                account: kti(account, "HKCSB", version)?,
+                formats: pain_formats(descriptors)?,
+                from: None,
+                to: None,
+                max_entries: None,
+                touchdown: touchdown_point(touchdown)?,
+            },
+            number,
+        ),
+        _ => Err(unbuildable("HKCSB", version)),
+    }
+}
+
+/// HKCSA v1: change a scheduled transfer (Messages C.10.2.2.2): the
+/// pain.001 of the order as it is to run, in the listed version, and the
+/// listed order ID.
+pub(crate) fn hkcsa(
+    number: u16,
+    version: u16,
+    account: &Account,
+    descriptor: &str,
+    pain: &[u8],
+    order_id: &str,
+) -> Result<RawSegment> {
+    match version {
+        1 => encode(
+            &HkCsa1 {
+                account: kti(account, "HKCSA", version)?,
+                descriptor: verbatim::<An>(descriptor, "SEPA descriptor")?,
+                message: Bin(pain.to_vec()),
+                order_id: verbatim::<An>(order_id, "order ID")?,
+            },
+            number,
+        ),
+        _ => Err(unbuildable("HKCSA", version)),
+    }
+}
+
+/// HKCSL v1: delete a scheduled transfer (Messages C.10.2.2.4). `data` is
+/// the descriptor and pain.001, sent when HICSLS says "Senden der
+/// Auftragsdaten erforderlich".
+pub(crate) fn hkcsl(
+    number: u16,
+    version: u16,
+    account: &Account,
+    data: Option<(&str, &[u8])>,
+    order_id: &str,
+) -> Result<RawSegment> {
+    match version {
+        1 => encode(
+            &HkCsl1 {
+                account: kti(account, "HKCSL", version)?,
+                descriptor: data
+                    .map(|(d, _)| verbatim::<An>(d, "SEPA descriptor"))
+                    .transpose()?,
+                message: data.map(|(_, pain)| Bin(pain.to_vec())),
+                order_id: verbatim::<An>(order_id, "order ID")?,
+            },
+            number,
+        ),
+        _ => Err(unbuildable("HKCSL", version)),
+    }
+}
+
+/// "Dauerauftragdetails" for HKCDN and HKCDL: the first date as given
+/// (it may be a day the month lacks, as the bank listed it).
+fn details3(d: &OrderDetails) -> Result<StandingOrderDetails3> {
+    Ok(StandingOrderDetails3 {
+        first: verbatim(&d.first, "first execution")?,
+        unit: verbatim::<Code>(&d.unit, "time unit")?,
+        interval: Num::new(u64::from(d.interval)),
+        day: Num::new(u64::from(d.day)),
+        last: d
+            .last
+            .as_deref()
+            .map(|l| verbatim(l, "last execution"))
+            .transpose()?,
+    })
+}
+
+/// HKCDN v1: change a standing order (Messages C.10.2.3.2): the pain.001
+/// as the order is to run, no execution date (an immediate change), the
+/// order ID and the details.
+pub(crate) fn hkcdn(
+    number: u16,
+    version: u16,
+    account: &Account,
+    descriptor: &str,
+    pain: &[u8],
+    order_id: &str,
+    details: &OrderDetails,
+) -> Result<RawSegment> {
+    match version {
+        1 => encode(
+            &HkCdn1 {
+                account: kti(account, "HKCDN", version)?,
+                descriptor: verbatim::<An>(descriptor, "SEPA descriptor")?,
+                message: Bin(pain.to_vec()),
+                execution_date: None,
+                order_id: Some(verbatim::<An>(order_id, "order ID")?),
+                details: Some(details3(details)?),
+            },
+            number,
+        ),
+        _ => Err(unbuildable("HKCDN", version)),
+    }
+}
+
+/// HKCDL v1: delete a standing order (Messages C.10.2.3.6): the order ID
+/// and the listed details; descriptor and pain.001 when HICDLS says
+/// "Senden der Auftragsdaten erforderlich". No execution date (an
+/// immediate delete).
+pub(crate) fn hkcdl(
+    number: u16,
+    version: u16,
+    account: &Account,
+    data: Option<(&str, &[u8])>,
+    order_id: &str,
+    details: &OrderDetails,
+) -> Result<RawSegment> {
+    match version {
+        1 => encode(
+            &HkCdl1 {
+                account: kti(account, "HKCDL", version)?,
+                descriptor: data
+                    .map(|(d, _)| verbatim::<An>(d, "SEPA descriptor"))
+                    .transpose()?,
+                message: data.map(|(_, pain)| Bin(pain.to_vec())),
+                execution_date: None,
+                order_id: Some(verbatim::<An>(order_id, "order ID")?),
+                details: details3(details)?,
+            },
+            number,
+        ),
+        _ => Err(unbuildable("HKCDL", version)),
     }
 }
 

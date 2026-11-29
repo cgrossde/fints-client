@@ -49,7 +49,7 @@ Calls on the dialog:
 
 **Transfers.** A wrong TAN is a class 9 rejection, so the order was not executed: when the bank does not keep the order the error is `FinTSError::Bank` (not `PaymentOutcomeUnknown`; `PaymentIds::after_order` passes class 9 errors through). The library never resends the order (HKCCS/HKIPZ); another TAN goes out only when the caller calls `submit_tan` again, and `cancel` after a rejection is `Cancelled::OrderSubmitted` as for any transfer waiting for its TAN. HKVPA goes with the first TAN message only, as with a decoupled approval: the test bank consumes the VOP-ID with the first TAN message; whether a bank wants it again with the second TAN is not known (banks.md, "Not yet seen at a bank").
 
-**Shape.** A field on `TanChallenge` rather than a new `Step` variant: the caller's reaction is the same as to any typed challenge (show the prompt, take a TAN, `submit_tan`, or `cancel`), with the bank's text in addition. A new variant would make every caller handle a case that is a `NeedTan` in every respect. The field is part of `Wait::Tan` and so of `PendingJob` and `PausedDialog` (format `fints-client-paused/4`): it survives freeze and thaw. `ReturnCode` (not `BankError`) is stored because it is plain serialisable data with code, text and parameters; the value is boxed so `Step` stays small. Decoupled challenges never get `rejected`.
+**Shape.** A field on `TanChallenge` rather than a new `Step` variant: the caller's reaction is the same as to any typed challenge (show the prompt, take a TAN, `submit_tan`, or `cancel`), with the bank's text in addition. A new variant would make every caller handle a case that is a `NeedTan` in every respect. The field is part of `Wait::Tan` and so of `PendingJob` and `PausedDialog` (format `fints-client-paused/5`): it survives freeze and thaw. `ReturnCode` (not `BankError`) is stored because it is plain serialisable data with code, text and parameters; the value is boxed so `Step` stays small. Decoupled challenges never get `rejected`.
 
 ### Phase rules
 
@@ -59,7 +59,7 @@ Calls on the dialog:
 - **Not cancel-safe.** The futures of `open`, every job, `submit_tan`, `poll` and `confirm_vop` must run to completion. A future dropped mid-request (`select!`, a timeout around the call) leaves the message number unknown: an in-flight marker stays set, and the next call ends the dialog. If the request carried a transfer's order or TAN, that call returns `PaymentOutcomeUnknown` with the payment's IDs once, then `DialogEnded`; `end` and `freeze` do the same. `session_state` works regardless. Cancel between calls, in the wait until `not_before`; timeouts belong in the transport.
 - **Transfer errors.** On a transfer, `poll` past `max_polls` gives `PaymentOutcomeUnknown`, and so does every error after the order went out except a class 9 rejection. The library never resends an order (payments-design).
 - **Lifetime.** As long as the bank keeps the dialog (its idle timeout, minutes; not in the BPD). The library sets no expiry; a resume after the bank dropped the dialog fails with `DialogEnded` (9800) and the caller opens a new one.
-- **Confirmation.** After process 2 or S the answer is checked and BPD/UPD/3072 are ingested. A read order whose answer lacks its data segment (and 3010) is sent once more, which may pause again. A transfer ends with the TAN answer, its receipt.
+- **Confirmation.** After process 2 or S the answer is checked and BPD/UPD/3072 are ingested. A read order whose answer lacks its data segment (and 3010) is sent once more, which may pause again; if that second confirmation lacks it too, the job ends with `FinTSError::InvalidResponse` (`PendingJob::resent`): the data is missing, so it is reported neither as empty nor, on a later page, as partial, and the user is not asked for a TAN again and again. 3010 alone is an empty answer. A transfer ends with the TAN answer, its receipt.
 
 ## 3. Jobs
 
@@ -73,6 +73,9 @@ Free functions in `jobs`, over an open `&mut Dialog`. Each builds its request th
 | `transactions` | `&Account`, `Range { from, to }` (inclusive), `Format::{Auto, Camt, Mt940}` | `Statement { booked, pending: Pending, pending_created_at, format }` |
 | `holdings` | `&Account`, `Option<Currency>` | `Vec<SecurityHolding>` |
 | `depot_transactions` | `&Account`, `Option<Range>` | `Vec<DepotTransaction>` |
+| `standing_orders`, `scheduled_transfers` | `&Account` | `Listing<StandingOrder>`, `Listing<ScheduledTransfer>`: HKCDB/HKCSB with the HISPAS pain.001 descriptors the reader knows; an order that does not parse goes to `Listing::unreadable` (segment and error), 3010 is an empty list, 3041 stays a notice. Details in [standing-orders-design.md](standing-orders-design.md) 4.1 and 4.2. |
+| `change_scheduled_transfer`, `change_standing_order` | `&ScheduledTransferEdit`, `&StandingOrderEdit` (from the listed order's `edit()`) | `OrderChanged`: HKCSA/HKCDN with the payee check where HIVPPS lists the order, then the TAN; checked before sending against the bank's rules. Details in [standing-orders-design.md](standing-orders-design.md) 4.3. |
+| `delete_scheduled_transfer`, `delete_standing_order` | `&ScheduledTransfer`, `&StandingOrder` (as listed) | `OrderDeleted`: HKCSL/HKCDL with the order data where the bank asks for it, then the TAN; a lost answer is `OrderOutcomeUnknown`. Details in [standing-orders-design.md](standing-orders-design.md) 4.4. |
 | transfers | payments-design | `TransferReceipt`, `InstantStatus` |
 
 `AccountInfo` (UPD account, `src/jobs/accounts.rs`) needs no message (HKSPA is not sent; none of the tested banks needs it).
@@ -91,7 +94,11 @@ Free functions in `jobs`, over an open `&mut Dialog`. Each builds its request th
 `Dialog::capabilities(&self, accounts: &[Account])` and `SessionState::capabilities(..)` (the named accounts, or the UPD's when the slice is empty), pure, `Serialize`:
 
 ```rust
-pub struct Capabilities { pub accounts: Vec<AccountCapabilities> }
+pub struct Capabilities {
+    pub accounts: Vec<AccountCapabilities>,
+    pub standing_orders: Option<StandingOrderRules>,          // HICDNS, HICDLS; None without HICDBS
+    pub scheduled_transfers: Option<ScheduledTransferRules>,  // HICSAS, HICSLS; None without HICSBS
+}
 pub struct AccountCapabilities { pub key: AccountKey, pub in_upd: bool, pub jobs: Vec<JobCapability>, pub payee_check: Option<VopSupport> }
 pub struct JobCapability { pub job: JobKind, pub support: Support, pub upd: Allowance, pub tan_required: Option<bool> }
 pub enum Support {
@@ -102,7 +109,7 @@ pub enum Support {
 }
 ```
 
-`JobKind` is the public job enum (`ALL` lists nine: balance, transactions, holdings, depot transactions, credit card, depot history, transfer, instant transfer, instant status); `AccountCapabilities::job(JobKind)` looks one up. `upd` is the allowance of the order that would be sent; it is information, never blocking. `tan_required` is the `order_tan` result (override, learned code, HIPINS), `None` when nothing says. `Transactions` reports HKCAZ or HKKAZ by the rule `jobs::transactions` uses. The session variant lacks the client's TAN overrides (they live in `BankConfig`). A version 0 UPD (dialog-only, Consorsbank) is not stored: `SessionState::capabilities(&[])` has no accounts, and with named accounts every allowance is `Unknown` and `in_upd` false; `Dialog::capabilities` has the UPD.
+`JobKind` is the public job enum (`ALL` lists nine: balance, transactions, holdings, depot transactions, transfer, instant transfer, instant status, standing orders, scheduled transfers); `AccountCapabilities::job(JobKind)` looks one up. `upd` is the allowance of the order that would be sent; it is information, never blocking. `tan_required` is the `order_tan` result (override, learned code, HIPINS), `None` when nothing says. `Transactions` reports HKCAZ or HKKAZ by the rule `jobs::transactions` uses. The session variant lacks the client's TAN overrides (they live in `BankConfig`). A version 0 UPD (dialog-only, Consorsbank) is not stored: `SessionState::capabilities(&[])` has no accounts, and with named accounts every allowance is `Unknown` and `in_upd` false; `Dialog::capabilities` has the UPD.
 
 ## 5. Frozen dialogs
 

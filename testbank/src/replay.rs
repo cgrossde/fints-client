@@ -24,13 +24,14 @@ use std::time::{Duration, Instant};
 
 use fints_client::codec::{DataElement, RawSegment, wire};
 use fints_client::jobs::{
-    self, BankClient, Completed, Credentials, Dialog, Format, JobKind, JobValue, Pending, Range,
-    Statement, Step, Support, TanChallenge, TanKind,
+    self, AccountInfo, BankClient, Completed, Credentials, Dialog, Format, JobKind, JobValue,
+    Listing, Pending, Range, ScheduledTransfer, StandingOrder, Statement, Step, Support,
+    TanChallenge, TanKind,
 };
 use fints_client::trace::{Trace, unshape_statement, unshape_text};
 use fints_client::{
-    Account, AccountBalance, BankConfig, FinTSError, Notice, Pin, ProductId, SecurityHolding,
-    SessionState, Transaction, UserId,
+    Account, AccountBalance, Allowance, BankConfig, FinTSError, Notice, Pin, ProductId,
+    SecurityHolding, SessionState, Transaction, UserId,
 };
 use tokio::task::JoinHandle;
 
@@ -825,6 +826,122 @@ pub async fn standard_run(
         fetched,
         skipped,
     })
+}
+
+/// The run of `examples/standing_orders.rs`, recorded at a bank and
+/// replayed in the tests for traces named `*.standing.trace.json`: a first
+/// login as in [`standard_run`], then for each account with an IBAN that is
+/// not a depot, the standing orders (HKCDB) and scheduled transfers (HKCSB)
+/// the BPD offers, whatever the UPD says. `choose` gets those accounts by
+/// their 1-based position in the UPD (the trace's alias `#n`) and returns
+/// the positions to list. A failed listing is reported and the run goes on.
+/// It sends no order.
+pub async fn standing_run(
+    client: &BankClient,
+    user: &UserId,
+    pin: &Pin,
+    opts: &RunOptions,
+    choose: impl FnOnce(&[(usize, &AccountInfo)]) -> Vec<usize>,
+) -> Result<StandingReport, RunError> {
+    let creds = Credentials::new(user.clone(), pin.clone());
+    let state = SessionState::new(&client.config().blz, user);
+    let (mut dialog, step) = jobs::open(client, &creds, &state).await?;
+    let opened = complete(&mut dialog, step, opts).await?;
+    let accounts = opened.value.accounts.clone();
+    let caps = dialog.capabilities(&[]);
+    let job_of = |info: &AccountInfo, job: JobKind| {
+        caps.accounts
+            .iter()
+            .find(|c| c.key == info.key)
+            .and_then(|c| c.job(job))
+    };
+    let offered = |info: &AccountInfo, job: JobKind| {
+        job_of(info, job).is_some_and(|j| matches!(j.support, Support::Available { .. }))
+    };
+    let upd =
+        |info: &AccountInfo, job: JobKind| job_of(info, job).map_or(Allowance::Unknown, |j| j.upd);
+    let candidates: Vec<(usize, &AccountInfo)> = accounts
+        .iter()
+        .enumerate()
+        .map(|(i, a)| (i + 1, a))
+        .filter(|(_, a)| a.iban.is_some() && !a.is_depot())
+        .filter(|(_, a)| {
+            offered(a, JobKind::StandingOrders) || offered(a, JobKind::ScheduledTransfers)
+        })
+        .collect();
+    let chosen = choose(&candidates);
+    let mut listed = Vec::new();
+    for (position, info) in candidates.iter().filter(|(p, _)| chosen.contains(p)) {
+        let account = info.account()?;
+        let mut run = StandingAccount {
+            position: *position,
+            upd: [
+                upd(info, JobKind::StandingOrders),
+                upd(info, JobKind::ScheduledTransfers),
+            ],
+            standing: None,
+            scheduled: None,
+        };
+        if offered(info, JobKind::StandingOrders) {
+            run.standing = Some(
+                async {
+                    let step = jobs::standing_orders(&mut dialog, &account).await?;
+                    complete(&mut dialog, step, opts).await
+                }
+                .await,
+            );
+        }
+        if offered(info, JobKind::ScheduledTransfers) {
+            run.scheduled = Some(
+                async {
+                    let step = jobs::scheduled_transfers(&mut dialog, &account).await?;
+                    complete(&mut dialog, step, opts).await
+                }
+                .await,
+            );
+        }
+        listed.push(run);
+    }
+    dialog.end().await?;
+    Ok(StandingReport {
+        accounts,
+        notices: opened.notices,
+        listed,
+    })
+}
+
+/// What [`standing_run`] got.
+pub struct StandingReport {
+    /// The accounts of the UPD, in order.
+    pub accounts: Vec<AccountInfo>,
+    /// The login's notices.
+    pub notices: Vec<Notice>,
+    /// The listed accounts, in UPD order.
+    pub listed: Vec<StandingAccount>,
+}
+
+impl StandingReport {
+    /// Every failed listing, with its job.
+    pub fn errors(&self) -> impl Iterator<Item = (JobKind, &RunError)> {
+        self.listed.iter().flat_map(|a| {
+            let standing = a.standing.as_ref().and_then(|r| r.as_ref().err());
+            let scheduled = a.scheduled.as_ref().and_then(|r| r.as_ref().err());
+            standing
+                .map(|e| (JobKind::StandingOrders, e))
+                .into_iter()
+                .chain(scheduled.map(|e| (JobKind::ScheduledTransfers, e)))
+        })
+    }
+}
+
+/// The listings of one account; `None` where the BPD does not offer one.
+pub struct StandingAccount {
+    /// 1-based position in the UPD: the trace's alias `#n`.
+    pub position: usize,
+    /// What the UPD says about HKCDB and HKCSB on the account.
+    pub upd: [Allowance; 2],
+    pub standing: Option<Result<Completed<Listing<StandingOrder>>, RunError>>,
+    pub scheduled: Option<Result<Completed<Listing<ScheduledTransfer>>, RunError>>,
 }
 
 /// Balance, transactions and holdings of one account, as far as `wanted`

@@ -99,6 +99,10 @@ pub enum FinTSError {
     /// The raw document is in the trace; no result is guessed.
     #[error("pain.002 error: {0}")]
     Pain002(String),
+    /// A listed standing order's or scheduled transfer's pain.001 could
+    /// not be read; the order goes to the listing's unreadable ones.
+    #[error("pain.001 error: {0}")]
+    Pain001(String),
     /// The transfer the caller described cannot be sent: a field breaks a
     /// rule (SEPA charset, length, IBAN, BIC, amount). Nothing was sent;
     /// fix the data and retry.
@@ -121,6 +125,17 @@ pub enum FinTSError {
     PaymentOutcomeUnknown {
         end_to_end_id: String,
         message_id: String,
+    },
+
+    /// After a message carried a change or delete of a listed order
+    /// without a pain.001 of its own (a scheduled transfer's HKCSL) or its
+    /// TAN, the bank's decision is unknown, for the same reasons as
+    /// [`FinTSError::PaymentOutcomeUnknown`]. List the orders again to see
+    /// whether `order_id` is still there; the library never resends.
+    #[error("outcome of {order} for order {order_id} unknown: list the orders before trying again")]
+    OrderOutcomeUnknown {
+        order: crate::types::SegmentType,
+        order_id: String,
     },
 
     /// The bank's maximum of decoupled status requests is used up (a
@@ -175,7 +190,9 @@ impl FinTSError {
             Self::VersionMismatch(_) | Self::AccountNotAddressable { .. } => Category::Unsupported,
             Self::DialogEnded => Category::DialogEnded,
             Self::InvalidTransfer(_) => Category::InvalidInput,
-            Self::PaymentOutcomeUnknown { .. } => Category::OutcomeUnknown,
+            Self::PaymentOutcomeUnknown { .. } | Self::OrderOutcomeUnknown { .. } => {
+                Category::OutcomeUnknown
+            }
             Self::Parse(_)
             | Self::DialogPaused
             | Self::WrongResume
@@ -189,6 +206,7 @@ impl FinTSError {
             | Self::SegmentUnreadable(_)
             | Self::Mt940(_)
             | Self::Camt(_)
+            | Self::Pain001(_)
             | Self::Pain002(_) => Category::ClientFault,
         }
     }
