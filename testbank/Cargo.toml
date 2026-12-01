@@ -1,6 +1,6 @@
 [package]
 name = "fints-client-testbank"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.92"
 publish = false
@@ -12,7 +12,7 @@ name = "fints_client_testbank"
 path = "src/lib.rs"
 
 [dependencies]
-fints-client = { path = "..", version = "0.1.0", features = ["testbank", "trace", "tooling"] }
+fints-client = { path = "..", version = "0.2.0", features = ["testbank", "trace", "tooling"] }
 base64 = "0.22"
 # Local wall clock needs the system zoneinfo (see the root Cargo.toml).
 jiff = { version = "1", default-features = false, features = ["std", "serde", "tz-system", "tzdb-zoneinfo", "tzdb-bundle-platform"] }

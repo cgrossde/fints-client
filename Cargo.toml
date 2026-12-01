@@ -1,6 +1,6 @@
 [package]
 name = "fints-client"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.92"
 description = "FinTS 3.0 PIN/TAN client for German online banking: accounts, balances, transactions, holdings, SEPA transfers and the payee check"
@@ -86,7 +86,7 @@ debug = "line-tables-only"
 debug = false
 
 [dependencies]
-fints-client-derive = { path = "derive", version = "=0.1.0" }
+fints-client-derive = { path = "derive", version = "=0.2.0" }
 reqwest = { version = "0.12", features = ["rustls-tls"], default-features = false, optional = true }
 base64 = { version = "0.22", optional = true }
 # Only to recognise TLS failures in reqwest's error chain (TransportKind::Tls).

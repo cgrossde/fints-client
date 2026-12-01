@@ -4,6 +4,8 @@ What changed for users of the library, newest first. New entries go under `Unrel
 
 ## Unreleased
 
+## 0.2.0 — 2026-12-01
+
 ### Added
 
 - Listing standing orders and scheduled transfers: `jobs::standing_orders` (HKCDB) and `jobs::scheduled_transfers` (HKCSB) return a `Listing` of `StandingOrder` or `ScheduledTransfer`: the payee, amount and purpose from the order's pain.001 (pain.001.001.09 or 001.003.03), the schedule, the next execution (the bank's date when its pain.001 carries a future one, else computed by `Schedule::next_on_or_after` and marked `computed`), and the bank's changeable/deletable flags. A payee BIC that does not parse is read as absent. An order that cannot be read goes to `Listing::unreadable` with its segment and error; the others are still listed. Both jobs page through 3040 and pause for a TAN like the other read jobs.
