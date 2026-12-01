@@ -7,9 +7,6 @@ Rust client for **FinTS 3.0**, the online-banking protocol of German banks (form
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![MSRV 1.92](https://img.shields.io/badge/rustc-1.92+-orange.svg)
 
-- **Real banks need** a registered FinTS product ID ([below](#product-id)); the bundled test bank needs none.
-- **Status:** 0.1, stable in use. Breaking changes come only with a new minor version and are listed in the [CHANGELOG](CHANGELOG.md).
-
 ## Why fints-client
 
 - **Proven to work with real banks.** Login, balances, transactions, depots and SEPA transfers with the payee check have run live. Good test coverage and recorded bank dialogs that replay offline keep it that way. See [Tested banks](#tested-banks).
@@ -74,7 +71,7 @@ if let Step::Done(balance) = jobs::balance(&mut dialog, &account).await? {
 let state = dialog.end().await?; // store it for the next run
 ```
 
-`wait_until` stands for your own waiting: the bank says in `not_before` when it wants to be asked. The BLZ (Bankleitzahl) is the German bank code, characters 5 to 12 of the IBAN. [`examples/sync_accounts.rs`](examples/sync_accounts.rs) is the complete version: typed TANs, choosing a TAN method, transactions, storing the state and freezing a dialog across a restart.
+`YOUR-PRODUCT-ID` is the [product ID](#product-id) a real bank asks for. `wait_until` stands for your own waiting: the bank says in `not_before` when it wants to be asked. The BLZ (Bankleitzahl) is the German bank code, characters 5 to 12 of the IBAN. [`examples/sync_accounts.rs`](examples/sync_accounts.rs) is the complete version: typed TANs, choosing a TAN method, transactions, storing the state and freezing a dialog across a restart.
 
 ## What it can do
 
