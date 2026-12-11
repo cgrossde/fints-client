@@ -105,7 +105,7 @@ Banks answer only clients registered with the Deutsche Kreditwirtschaft (DK). Ea
 | comdirect | ✅ | ✅ | ✅ | ✅ | ✅ |
 | Consorsbank | ✅ | ✅ | ✅ | ✅ | — |
 
-✅ ran live in November 2026, ? not yet tested, — the bank does not offer it over FinTS. Accounts means balance and transactions of every account the bank lists with an IBAN; a transfer means one 1.00 EUR SEPA transfer. What each bank does differently is written down in [docs/banks.md](docs/banks.md).
+✅ ran live in November 2026, ? not yet tested, — the bank does not offer it over FinTS. Since 2026-12-08 Consorsbank rejects a transfer that comes without a payee check (`9010`), and this version sends none there: its transfer ran live in November and does not go through now. Accounts means balance and transactions of every account the bank lists with an IBAN; a transfer means one 1.00 EUR SEPA transfer. What each bank does differently is written down in [docs/banks.md](docs/banks.md).
 
 **Your bank is not listed?** The bank directory knows the server of about 1,700 bank codes, among them the Volksbanks, Deutsche Bank, Commerzbank and HypoVereinsbank. fints-client follows the specification and each bank's own parameter data, so many should work without any change. One read-only run tells you: see the next section.
 

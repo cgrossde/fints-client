@@ -9,7 +9,7 @@ Which banks fints-client is tested with. Each bank has a page with what its FinT
 | [Consorsbank](banks/consorsbank.md) | ✅ | ✅ | ✅ | ✅ | — |
 | [ING](banks/ing.md) | ? | ? | ? | ? | ? |
 
-✅ ran live in November 2026, ? not yet tested, — the bank does not offer it over FinTS. Accounts means balance and transactions of every account the bank lists with an IBAN; a transfer means one 1.00 EUR SEPA transfer. Bank codes, the server address, the statement format and what else each bank does (credit cards, pending bookings, instant transfers) are on the bank's page. Each bank with a profile of the test bank (`testbank/src/profiles.rs`) also has behaviour tests (`tests/bank_profiles_test.rs`).
+✅ ran live in November 2026, ? not yet tested, — the bank does not offer it over FinTS. Since 2026-12-08 Consorsbank rejects a transfer that comes without a payee check (`9010`), and this version sends none there: its transfer ran live in November and does not go through now. Accounts means balance and transactions of every account the bank lists with an IBAN; a transfer means one 1.00 EUR SEPA transfer. Bank codes, the server address, the statement format and what else each bank does (credit cards, pending bookings, instant transfers) are on the bank's page. Each bank with a profile of the test bank (`testbank/src/profiles.rs`) also has behaviour tests (`tests/bank_profiles_test.rs`).
 
 ## Your bank is not listed
 
