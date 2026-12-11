@@ -45,7 +45,7 @@ use crate::segments::read::{extract_allowed_security_functions, find_touchdown};
 
 use crate::quirks::QuirkChain;
 use crate::return_code::{
-    Category, Class, ClientWarning, Kind, Notice, NoticeDialog, ReturnCode, Scope,
+    Category, Class, ClientWarning, Kind, Notice, NoticeDialog, ReturnCode,
     looks_like_utf8_as_latin1,
 };
 use crate::transport::SharedTransport;
@@ -574,18 +574,11 @@ impl Response {
         self.all_codes().any(|c| c.kind() == kind)
     }
 
-    /// Fills [`Scope::Segment`]'s `order` of every HIRMS code from the
+    /// Fills [`crate::return_code::Scope::Segment`]'s `order` of every HIRMS code from the
     /// sent message `request` (its segment numbers). Codes referring to a
     /// number not in the request keep `None`.
     fn name_orders(&mut self, request: &[RawSegment]) {
-        for code in &mut self.segment_codes {
-            if let Scope::Segment { number, order } = &mut code.scope {
-                *order = request
-                    .iter()
-                    .find(|s| s.segment_number() == *number)
-                    .map(|s| SegmentType::new(s.segment_type()));
-            }
-        }
+        crate::segments::read::name_orders(&mut self.segment_codes, request);
     }
 
     /// All segments read with the codec's declarative definitions. A
@@ -2197,6 +2190,7 @@ fn parse_response(data: &[u8], expected_msg_num: u16) -> Result<Response> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::return_code::Scope;
 
     #[test]
     fn response_surfaces_codec_errors_of_raw_segments() {

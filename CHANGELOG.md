@@ -4,6 +4,19 @@ What changed for users of the library, newest first. New entries go under `Unrel
 
 ## Unreleased
 
+### Added
+
+- `trace::ExchangeSummary::received`: the answer's segments other than the envelope, HIRMG and HIRMS, as `CODE:version` in wire order (e.g. `HIVPP:1`, `HITAN:7`). Nothing to do; read it to show which segments an answer held.
+
+### Changed
+
+- `trace::ExchangeSummary::global` and `segment` are now `Vec<ReturnCode>` (feature `trace`), read by the same reader the protocol uses, with the reference element and the parameters the bank sent. Replace `code.code` (a `String`) with `code.code.as_str()`; for `segment`, which held `(String, Code)` tuples, take the request segment from `Scope::Segment { order, .. }` (`None` where the table printed `?`). Codes in a recorded trace are masked: parameters and reference elements lose words of six or more digits and IBAN-like words, as the text already did. An HIRMG or HIRMS the codec rejects now sets `error` (`(unreadable HIRMS: …)`) and marks the exchange failed, as the protocol does; its codes are still listed, read without the codec's limits. The summary table is otherwise unchanged.
+- Trace file (`fints-client-trace/4`): an exchange's `error` now also holds what makes its response unreadable (`(unreadable response)`, `(unreadable HIRMS: …)`) and is then a derived field that `Trace::from_json` checks; before it was null whenever there was a response. A trace with such an exchange written by an earlier version no longer loads: record it again. Other traces load as before.
+
+### Removed
+
+- `trace::Code` (code and text of a return code in an `ExchangeSummary`). Use `fints_client::ReturnCode`, which `ExchangeSummary::global` and `segment` now hold.
+
 ## 0.2.0 — 2026-12-01
 
 ### Added

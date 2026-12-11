@@ -65,6 +65,20 @@ pub(crate) fn response_codes(raw: &RawSegment) -> Result<Vec<ReturnCode>, CodecE
         .collect())
 }
 
+/// Fills [`Scope::Segment`]'s `order` of every HIRMS code from the sent
+/// message `request` (its segment numbers). Codes referring to a number not
+/// in the request keep `None`.
+pub(crate) fn name_orders(codes: &mut [ReturnCode], request: &[RawSegment]) {
+    for code in codes {
+        if let Scope::Segment { number, order } = &mut code.scope {
+            *order = request
+                .iter()
+                .find(|s| s.segment_number() == *number)
+                .map(|s| SegmentType::new(s.segment_type()));
+        }
+    }
+}
+
 fn return_code(fb: &Feedback1, scope: Scope) -> ReturnCode {
     // The codec admits only `dig 4`.
     let code = Code::new(fb.code.as_str()).expect("feedback code is four digits");

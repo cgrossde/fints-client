@@ -54,7 +54,8 @@ use crate::jobs::AccountInfo;
 use crate::mask;
 use crate::mask::pseudonym::Identities;
 pub use crate::mask::pseudonym::Salt;
-use crate::return_code::Kind;
+use crate::return_code::{Kind, ReturnCode, Scope};
+use crate::segments::read;
 use crate::transport::{BoxFuture, SharedTransport, Transport};
 use crate::types::SepaAccount;
 
@@ -293,17 +294,15 @@ impl Trace {
                     "exchange {i}: account {alias:?} is not in `accounts`"
                 ));
             }
-            if ex.error.is_some() && !ex.response.is_empty() {
-                return Err(format!(
-                    "exchange {i}: a failed exchange (`error` set) has no `response`"
-                ));
-            }
+            // With a response, `error` is derived from it (checked below);
+            // only a failed send records one.
+            let error = ex.error.filter(|_| ex.response.is_empty());
             exchanges.push(Exchange {
                 request: join_segments(&ex.request)
                     .map_err(|e| format!("exchange {i}: request: {e}"))?,
                 response: join_segments(&ex.response)
                     .map_err(|e| format!("exchange {i}: response: {e}"))?,
-                error: ex.error,
+                error,
                 account: ex.account,
                 notes: ex.notes,
             });
@@ -329,7 +328,7 @@ impl Trace {
             .enumerate()
         {
             let found = &value["exchanges"][i];
-            for field in ["index", "retry_of", "sent", "answer", "failed"] {
+            for field in ["index", "retry_of", "sent", "answer", "failed", "error"] {
                 let path = field.to_string();
                 if let Some((path, found, want)) =
                     first_difference(&path, &found[field], &want[field])
@@ -398,8 +397,8 @@ impl Trace {
             let sca_required = prev
                 .global
                 .iter()
-                .chain(prev.segment.iter().map(|(_, c)| c))
-                .any(|c| c.kind() == Some(Kind::ScaRequired));
+                .chain(&prev.segment)
+                .any(|c| c.kind() == Kind::ScaRequired);
             let same_jobs = |a: &[String], b: &[String]| {
                 let (mut a, mut b) = (a.to_vec(), b.to_vec());
                 a.sort();
@@ -459,18 +458,25 @@ impl Trace {
                     }),
                 },
                 answer: Answer {
-                    message: s.global,
+                    message: s
+                        .global
+                        .into_iter()
+                        .map(|c| Code {
+                            code: c.code.to_string(),
+                            text: c.text,
+                        })
+                        .collect(),
                     segments: s
                         .segment
                         .into_iter()
-                        .map(|(job, c)| SegmentCode {
-                            job,
-                            code: c.code,
+                        .map(|c| SegmentCode {
+                            job: order_of(&c).to_string(),
+                            code: c.code.to_string(),
                             text: c.text,
                         })
                         .collect(),
                 },
-                error: ex.error.clone(),
+                error: s.error,
                 notes: ex.notes.clone(),
                 request: split_segments(&ex.request),
                 response: split_segments(&ex.response),
@@ -669,24 +675,22 @@ pub const SUMMARY_LEGEND: &str = "#ex  jobs +HKTAN(process,job)  | HIRMG codes |
      FAILED = 9xxx or error  retry of #ex = resent with HKTAN after 9075  account #n; \
      texts for 9xxx only";
 
-/// A return code with its text (one element of HIRMG or HIRMS).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// A return code with its text, as the JSON document's `answer.message`
+/// lists it.
+#[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct Code {
-    /// The four-digit code, e.g. `9050`.
-    pub code: String,
-    /// The bank's text, as recorded.
-    pub text: String,
+struct Code {
+    code: String,
+    text: String,
 }
 
-impl Code {
-    fn is_error(&self) -> bool {
-        self.code.starts_with('9')
-    }
-
-    /// The code's kind; `None` if the recorded code is not four digits.
-    fn kind(&self) -> Option<Kind> {
-        crate::return_code::Code::new(&self.code).map(|c| Kind::of(c, &[]))
+/// The code of the request segment a HIRMS code refers to, `?` if unknown.
+fn order_of(code: &ReturnCode) -> &str {
+    match &code.scope {
+        Scope::Segment {
+            order: Some(order), ..
+        } => order.as_str(),
+        _ => "?",
     }
 }
 
@@ -701,12 +705,19 @@ pub struct ExchangeSummary {
     pub jobs: Vec<String>,
     /// HKTAN's process and the segment it refers to, e.g. `("4", "HKKAZ")`.
     pub tan: Option<(String, String)>,
-    /// The codes of HIRMG.
-    pub global: Vec<Code>,
-    /// The codes of HIRMS, with the code of the request segment each
-    /// refers to.
-    pub segment: Vec<(String, Code)>,
-    /// The transport error, or `(unreadable response)`.
+    /// The codes of HIRMG ([`Scope::Message`]), with everything the bank
+    /// sent in them, read as the protocol reads them.
+    pub global: Vec<ReturnCode>,
+    /// The codes of HIRMS ([`Scope::Segment`]); `order` names the request
+    /// segment each refers to, `None` if the request does not tokenize or
+    /// has no segment of that number.
+    pub segment: Vec<ReturnCode>,
+    /// Every answer segment except the envelope, HIRMG and HIRMS, as
+    /// `CODE:version`, in wire order.
+    pub received: Vec<String>,
+    /// The transport error, `(unreadable response)`, or
+    /// `(unreadable HIRMG: …)`/`(unreadable HIRMS: …)` naming the kind of
+    /// codec error and the field.
     pub error: Option<String>,
     /// The exchange's [`Exchange::account`]: the alias of the account it is
     /// about.
@@ -719,8 +730,11 @@ impl ExchangeSummary {
     /// True if the exchange has an error or any 9xxx code.
     pub fn failed(&self) -> bool {
         self.error.is_some()
-            || self.global.iter().any(Code::is_error)
-            || self.segment.iter().any(|(_, c)| c.is_error())
+            || self
+                .global
+                .iter()
+                .chain(&self.segment)
+                .any(ReturnCode::is_error)
     }
 }
 
@@ -729,11 +743,11 @@ impl fmt::Display for ExchangeSummary {
     /// `#08  HKKAZ:7 +HKTAN(4,HKKAZ)  | 9050 | HKKAZ 9010 text  FAILED  retry of #07  account #2`
     /// (see [`SUMMARY_LEGEND`]). Texts are printed for 9xxx codes only.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let code_text = |c: &Code| {
+        let code_text = |c: &ReturnCode| {
             if c.is_error() && !c.text.is_empty() {
                 format!("{} {}", c.code, c.text)
             } else {
-                c.code.clone()
+                c.code.to_string()
             }
         };
         write!(f, "#{:02}  {}", self.index, self.jobs.join(" "))?;
@@ -757,7 +771,7 @@ impl fmt::Display for ExchangeSummary {
             let parts: Vec<String> = self
                 .segment
                 .iter()
-                .map(|(seg, c)| format!("{seg} {}", code_text(c)))
+                .map(|c| format!("{} {}", order_of(c), code_text(c)))
                 .collect();
             write!(f, " | {}", parts.join(", "))?;
         }
@@ -791,15 +805,30 @@ fn all_segments(msg: &[u8]) -> Option<Vec<RawSegment>> {
     Some(all)
 }
 
-/// The codes of a HIRMG/HIRMS segment: its data elements 1.. are
-/// `code:reference:text:parameters`.
-fn return_codes(seg: &RawSegment) -> Vec<Code> {
+/// The codes of a HIRMG/HIRMS segment the codec rejects: its data elements
+/// 1.. are `code:reference element:text:parameters`, taken as they are. A
+/// line whose code is not four digits is left out.
+fn lenient_codes(seg: &RawSegment) -> Vec<ReturnCode> {
+    let scope = match code(seg) {
+        "HIRMG" => Scope::Message,
+        _ => Scope::Segment {
+            number: seg.segment_reference().unwrap_or(0),
+            order: None,
+        },
+    };
+    let filled = |i: usize, j: usize| text(seg, i, j).filter(|t| !t.is_empty());
     (1..seg.degs.len())
         .filter_map(|i| {
-            Some(Code {
-                code: text(seg, i, 0)?.to_string(),
-                text: text(seg, i, 2).unwrap_or_default().to_string(),
-            })
+            let code = crate::return_code::Code::new(text(seg, i, 0)?)?;
+            let mut line =
+                ReturnCode::new(code, text(seg, i, 2).unwrap_or_default(), scope.clone())
+                    .with_parameters(
+                        (3..seg.degs[i].0.len())
+                            .filter_map(|j| filled(i, j).map(str::to_string))
+                            .collect(),
+                    );
+            line.reference_element = filled(i, 1).map(str::to_string);
+            Some(line)
         })
         .collect()
 }
@@ -812,16 +841,15 @@ fn summarize(index: usize, ex: &Exchange) -> ExchangeSummary {
         tan: None,
         global: Vec::new(),
         segment: Vec::new(),
+        received: Vec::new(),
         error: ex.error.clone(),
         account: ex.account.clone(),
         retry_of: None,
     };
     let request = all_segments(&ex.request);
-    let mut numbers: HashMap<u16, String> = HashMap::new();
     match &request {
         Some(segs) => {
             for seg in segs {
-                numbers.insert(seg.segment_number(), code(seg).to_string());
                 match code(seg) {
                     c if ENVELOPE.contains(&c) => {}
                     "HKTAN" => {
@@ -840,18 +868,30 @@ fn summarize(index: usize, ex: &Exchange) -> ExchangeSummary {
         match all_segments(&ex.response) {
             Some(segs) => {
                 for seg in &segs {
-                    match code(seg) {
-                        "HIRMG" => s.global.extend(return_codes(seg)),
-                        "HIRMS" => {
-                            let target = seg
-                                .segment_reference()
-                                .and_then(|r| numbers.get(&r).cloned())
-                                .unwrap_or_else(|| "?".into());
-                            s.segment
-                                .extend(return_codes(seg).into_iter().map(|c| (target.clone(), c)));
+                    let target = match code(seg) {
+                        "HIRMG" => &mut s.global,
+                        "HIRMS" => &mut s.segment,
+                        c if ENVELOPE.contains(&c) => continue,
+                        c => {
+                            s.received.push(format!("{c}:{}", seg.segment_version()));
+                            continue;
                         }
-                        _ => {}
+                    };
+                    // The reader the protocol uses; an unreadable HIRMG or
+                    // HIRMS fails the answer there too. Its codes are still
+                    // shown, read without the codec's limits.
+                    match read::response_codes(seg) {
+                        Ok(codes) => target.extend(codes),
+                        Err(e) => {
+                            s.error.get_or_insert_with(|| {
+                                format!("(unreadable {}: {})", code(seg), codec_note(&e))
+                            });
+                            target.extend(lenient_codes(seg));
+                        }
                     }
+                }
+                if let Some(request) = &request {
+                    read::name_orders(&mut s.segment, request);
                 }
             }
             None => s.error = Some("(unreadable response)".into()),
@@ -1407,8 +1447,8 @@ mod tests {
         assert_eq!(sum[0].jobs, ["HKSAL:7"]);
         assert_eq!(sum[0].tan, Some(("4".into(), "HKKAZ".into())));
         assert!(!sum[0].failed());
-        assert_eq!(sum[1].segment[0].0, "HKKAZ");
-        assert_eq!(sum[1].segment[0].1.code, "9075");
+        assert_eq!(order_of(&sum[1].segment[0]), "HKKAZ");
+        assert_eq!(sum[1].segment[0].code.as_str(), "9075");
         assert!(sum[1].failed());
         let line = sum[1].to_string();
         assert!(
@@ -1424,6 +1464,119 @@ mod tests {
         assert_eq!(sum[2].jobs, ["(unreadable)"]);
         assert!(sum[2].to_string().contains("| HTTP 500  FAILED"));
         assert!(sum.iter().all(|s| s.retry_of.is_none()));
+    }
+
+    fn rc(code: &str) -> crate::return_code::Code {
+        crate::return_code::Code::new(code).unwrap()
+    }
+
+    #[test]
+    fn summary_keeps_reference_element_and_parameters() {
+        let answer = wrap(
+            "HIRMG:2:2+3060::Teilweise liegen Warnungen vor'\
+             HIRMS:3:2:4+3920::Zugelassene TAN-Verfahren:921:942+9210:2:Konto unbekannt",
+        );
+        let trace = Trace {
+            exchanges: vec![exchange(wrap("HKSAL:3:7+1'HKTAN:4:7+4+HKSAL"), answer)],
+            ..Trace::default()
+        };
+        let sum = &trace.summary()[0];
+        assert_eq!(
+            sum.global,
+            [ReturnCode::new(
+                rc("3060"),
+                "Teilweise liegen Warnungen vor",
+                Scope::Message
+            )]
+        );
+        let hktan = Scope::Segment {
+            number: 4,
+            order: Some(crate::types::SegmentType::new("HKTAN")),
+        };
+        assert_eq!(
+            sum.segment,
+            [
+                ReturnCode::new(rc("3920"), "Zugelassene TAN-Verfahren", hktan.clone())
+                    .with_parameters(vec!["921".into(), "942".into()]),
+                ReturnCode::new(rc("9210"), "Konto unbekannt", hktan).with_reference_element("2"),
+            ]
+        );
+        assert!(sum.failed());
+    }
+
+    #[test]
+    fn a_code_for_a_segment_not_sent_names_no_order() {
+        let answer = wrap("HIRMG:2:2+0010::Ok'HIRMS:3:2:7+9010::Unbekannt");
+        let trace = Trace {
+            exchanges: vec![exchange(wrap("HKSAL:3:7+1"), answer)],
+            ..Trace::default()
+        };
+        let sum = &trace.summary()[0];
+        assert_eq!(
+            sum.segment[0].scope,
+            Scope::Segment {
+                number: 7,
+                order: None
+            }
+        );
+        assert!(sum.to_string().contains("| ? 9010 Unbekannt"), "{sum}");
+    }
+
+    #[test]
+    fn summary_lists_the_answer_segments() {
+        let answer =
+            wrap("HIRMG:2:2+0010::Ok'HIRMS:3:2:3+0020::Ok'HIVPP:4:1:3+x'HITAN:5:7:4+4++ref");
+        let trace = Trace {
+            exchanges: vec![exchange(wrap("HKVPP:3:1+x'HKTAN:4:7+4+HKCCS"), answer)],
+            ..Trace::default()
+        };
+        assert_eq!(trace.summary()[0].received, ["HIVPP:1", "HITAN:7"]);
+    }
+
+    #[test]
+    fn an_unreadable_hirms_fails_the_exchange_and_keeps_its_codes() {
+        let long = "1234567890".repeat(4);
+        let answer = wrap(&format!(
+            "HIRMG:2:2+0010::Ok'HIRMS:3:2:3+0020:5:Ok:{long}+9210::Konto unbekannt'"
+        ));
+        let trace = Trace {
+            exchanges: vec![exchange(wrap("HKSAL:3:7+1"), answer)],
+            ..Trace::default()
+        };
+        let sum = &trace.summary()[0];
+        let error = sum.error.as_deref().unwrap();
+        assert!(error.starts_with("(unreadable HIRMS: "), "{error}");
+        assert!(!error.contains(&long), "{error}");
+        let hksal = Scope::Segment {
+            number: 3,
+            order: Some(crate::types::SegmentType::new("HKSAL")),
+        };
+        assert_eq!(
+            sum.segment,
+            [
+                ReturnCode::new(rc("0020"), "Ok", hksal.clone())
+                    .with_reference_element("5")
+                    .with_parameters(vec![long.clone()]),
+                ReturnCode::new(rc("9210"), "Konto unbekannt", hksal),
+            ]
+        );
+        assert_eq!(sum.global.len(), 1);
+        assert!(sum.failed());
+        // The file names the error next to the response and loads again.
+        let json = trace.to_json();
+        let value: Value = serde_json::from_str(&json).unwrap();
+        assert_eq!(value["exchanges"][0]["error"], error);
+        let loaded = Trace::from_json(&json).expect("loads");
+        assert_eq!(loaded.exchanges[0].error, None);
+        assert_eq!(loaded.summary()[0].error.as_deref(), Some(error));
+        // A file that leaves the derived error out is rejected.
+        let mut without = value.clone();
+        without["exchanges"][0]["error"] = Value::Null;
+        assert!(
+            Trace::from_json(&without.to_string())
+                .unwrap_err()
+                .contains("derived field error")
+        );
     }
 
     /// HKKAZ without HKTAN, answered 9075; the same HKKAZ with HKTAN.
