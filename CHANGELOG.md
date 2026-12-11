@@ -4,6 +4,8 @@ What changed for users of the library, newest first. New entries go under `Unrel
 
 ## Unreleased
 
+## 0.3.0 — 2026-12-11
+
 ### Added
 
 - `trace::ExchangeSummary::received`: the answer's segments other than the envelope, HIRMG and HIRMS, as `CODE:version` in wire order (e.g. `HIVPP:1`, `HITAN:7`). Nothing to do; read it to show which segments an answer held.
