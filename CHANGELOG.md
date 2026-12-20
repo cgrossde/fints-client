@@ -4,6 +4,10 @@ What changed for users of the library, newest first. New entries go under `Unrel
 
 ## Unreleased
 
+### Fixed
+
+- camt statements that declare a charset other than UTF-8 (seen: ISO-8859-1) are read in that charset. Before, the first umlaut failed the whole statement with `CAMT parse error: bad text`. Nothing to do.
+
 ## 0.3.0 — 2026-12-11
 
 ### Added
