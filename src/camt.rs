@@ -35,8 +35,10 @@
 //! the ISO 20022 message definition and the German banking industry's (DK)
 //! camt usage notes as seen in bank responses; unknown elements are ignored.
 
+use std::borrow::Cow;
 use std::str::FromStr;
 
+use encoding_rs::{Encoding, UTF_8};
 use jiff::civil::Date;
 use quick_xml::Reader;
 use quick_xml::events::{BytesStart, Event};
@@ -45,6 +47,32 @@ use rust_decimal::Decimal;
 use crate::banks::BookingIdSource;
 use crate::error::{FinTSError, Result};
 use crate::types::{Bic, Currency, Iban, Transaction, TransactionStatus};
+
+/// The document as UTF-8. A bank may declare another charset in the XML
+/// declaration (seen: ISO-8859-1), but the XML reader only takes UTF-8. A
+/// document that declares no known, ASCII-compatible charset is returned
+/// unchanged.
+fn to_utf8(xml: &[u8]) -> Cow<'_, [u8]> {
+    let declared = xml
+        .strip_prefix(b"<?xml")
+        .and_then(|rest| rest.split(|&b| b == b'>').next())
+        .and_then(|declaration| {
+            let at = declaration.windows(8).position(|w| w == b"encoding")?;
+            declaration[at + 8..]
+                .split(|&b| b == b'"' || b == b'\'')
+                .nth(1)
+        })
+        .and_then(Encoding::for_label);
+    match declared {
+        Some(charset) if charset != UTF_8 && charset.is_ascii_compatible() => {
+            match charset.decode_without_bom_handling(xml).0 {
+                Cow::Borrowed(text) => Cow::Borrowed(text.as_bytes()),
+                Cow::Owned(text) => Cow::Owned(text.into_bytes()),
+            }
+        }
+        _ => Cow::Borrowed(xml),
+    }
+}
 
 /// Parse one camt.052 XML document into transactions, in document order.
 ///
@@ -62,7 +90,8 @@ use crate::types::{Bic, Currency, Iban, Transaction, TransactionStatus};
 /// A reference that occurs on more than one entry of the document is
 /// dropped from all of them.
 pub fn parse_camt052(xml: &[u8], booking_id: BookingIdSource) -> Result<Vec<Transaction>> {
-    let mut reader = Reader::from_reader(xml);
+    let xml = to_utf8(xml);
+    let mut reader = Reader::from_reader(xml.as_ref());
 
     let mut buf = Vec::new();
     let mut path: Vec<String> = Vec::new();
@@ -728,6 +757,25 @@ mod tests {
   </Rpt>
  </BkToCstmrAcctRpt>
 </Document>"#;
+
+    #[test]
+    fn declared_latin1_document_is_read() {
+        for (charset, name) in [
+            ("ISO-8859-1", "J\u{f6}rg M\u{fc}ller"),
+            ("ISO-8859-15", "Caf\u{e9} 5 \u{20ac}"),
+        ] {
+            let xml = REPORT
+                .replace("UTF-8", charset)
+                .replace("Musterfirma AG", name);
+            let bytes = Encoding::for_label(charset.as_bytes())
+                .unwrap()
+                .encode(&xml)
+                .0;
+            assert!(std::str::from_utf8(&bytes).is_err());
+            let parsed = parse_camt052(&bytes, BookingIdSource::None).unwrap();
+            assert_eq!(parsed[1].applicant_name.as_deref(), Some(name));
+        }
+    }
 
     /// Synthetic report in the shape DKB sends (camt.052.001.08, `Sts/Cd`,
     /// the bank reference at entry level, live 2026-11-17): two booked
