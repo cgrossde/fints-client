@@ -7,13 +7,16 @@ What changed for users of the library, newest first. New entries go under `Unrel
 ### Added
 
 - Creating a scheduled transfer: `jobs::create_scheduled_transfer` (HKCSE) takes a `NewScheduledTransfer` (a `Transfer` and an `execution_date`) and returns `OrderCreated`: the order ID when the bank names it, the end-to-end ID as sent, `OrderStatus` and the payee check result. It runs like a transfer (payee check where the bank requires it, TAN, never resent, `PaymentOutcomeUnknown` when the outcome is unclear). `NewScheduledTransfer::check` refuses, before anything is sent, a date outside the bank's lead time, a bank that does not offer the job, `Instant::Require`, and whatever `Transfer::check` refuses. Not tried at a bank yet.
+- Creating a standing order: `jobs::create_standing_order` (HKCDE) takes a `NewStandingOrder` (a `Transfer` and a `Schedule`, with or without a last date) and runs and ends as the job above. `NewStandingOrder::check` refuses, before anything is sent, a bank that does not offer the job, an interval or execution day outside the bank's lists or not fitting the unit, a first date outside the lead time or off the schedule, a last date before the first, `Instant::Require`, and whatever `Transfer::check` refuses. Not tried at a bank yet.
+- `StandingOrderRules::create` (`StandingOrderCreateRules`, HICDES): lead time, intervals and execution days for a new standing order; `None` when the bank does not offer it. `JobKind::CreateStandingOrder` reports support, UPD and TAN per account.
 - `ScheduledTransferRules::create`: the bank's lead time in days (HICSES) for a new scheduled transfer, to limit a date picker; `None` when the bank does not offer it. `JobKind::CreateScheduledTransfer` reports support, UPD and TAN per account.
-- A trace (feature `trace`) masks HKCSE and HICSE and names the account of the exchange.
+- A trace (feature `trace`) masks HKCSE, HICSE, HKCDE and HICDE and names the account of the exchange.
 
 ### Changed
 
-- `AnyResume` and `ResumeKind` gain `OrderCreate`: a `match` over them needs an arm. `JobKind::ALL` has fourteen entries. `TransferField` gains `Instant`.
+- `AnyResume` and `ResumeKind` gain `OrderCreate`: a `match` over them needs an arm. `JobKind::ALL` has fifteen entries. `TransferField` gains `Instant`.
 - `ScheduledTransferRules` has the new field `create`: code that builds the value must set it, and a stored one no longer loads; read it again from `Capabilities`. `Capabilities::scheduled_transfers` is now also `Some` at a bank that offers creating (HICSES) but not listing (HICSBS): ask `JobKind::ScheduledTransfers` whether it lists.
+- `StandingOrderRules` has the new field `create`: code that builds the value must set it, and a stored one no longer loads; read it again from `Capabilities`. `Capabilities::standing_orders` is now also `Some` at a bank that offers creating (HICDES) but not listing (HICDBS): ask `JobKind::StandingOrders` whether it lists.
 - A paused dialog's format is now `fints-client-paused/6` (a paused job can be a new order). A `PausedDialog` stored by 0.3 no longer loads (`FinTSError::StateFormat`): let such a pause run out or finish it with 0.3 before upgrading.
 
 ## 0.3.0 — 2026-12-11

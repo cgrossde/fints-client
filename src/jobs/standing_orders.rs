@@ -14,8 +14,8 @@ use crate::standing::{
     ScheduledTransfer, StandingOrder, UnreadableOrder,
 };
 use crate::standing::{
-    NewScheduledTransfer, OrderChanged, OrderCreated, OrderDeleted, ScheduledTransferEdit,
-    StandingOrderEdit,
+    NewScheduledTransfer, NewStandingOrder, OrderChanged, OrderCreated, OrderDeleted,
+    ScheduledTransferEdit, StandingOrderEdit,
 };
 
 /// The standing orders of `account` (HKCDB), all touchdown pages. Orders
@@ -87,6 +87,41 @@ pub async fn create_scheduled_transfer(
     let today = created.date();
     let job =
         PaymentJob::prepare_scheduled_create(dialog.bank_params(), order, today, &ids, created)?;
+    dialog.inner.take_notices();
+    dialog
+        .run_payment(job, Vec::new(), Stage::First)
+        .await?
+        .into_step()
+}
+
+/// Create a standing order (HKCDE 1, docs/standing-orders-design.md
+/// 4.6): `order.transfer`, run by the bank on `order.schedule`.
+///
+/// Checks first ([`NewStandingOrder::check`] against the BPD and today's
+/// date; the debtor name falls back to the UPD holder) and sends nothing
+/// on an error; a bank without HKCDE is a
+/// [`FinTSError::VersionMismatch`]. It then runs as a
+/// [`transfer`](super::transfer()) does: with the payee check when HIVPPS
+/// lists HKCDE ([`Step::NeedVopConfirmation`], [`Step::VopPending`]), then
+/// the TAN. It ends in an [`OrderCreated`], a definite rejection
+/// ([`FinTSError::Bank`], e.g. `9210` "Turnus ist kein
+/// Ausführungsturnus"), or [`FinTSError::PaymentOutcomeUnknown`]: list the
+/// standing orders before trying again. The library never resends.
+///
+/// A bank may leave a new order out of a listing in the same dialog; a
+/// missing order is no reason to send it again.
+///
+/// Not cancel-safe (see [`Dialog`]).
+pub async fn create_standing_order(
+    dialog: &mut Dialog,
+    order: &NewStandingOrder,
+) -> Result<Step<OrderCreated>> {
+    dialog.ready()?;
+    let ids = PainIds::generate(Timestamp::now(), &mut rand::rng());
+    let created = dialog.inner.now();
+    let today = created.date();
+    let job =
+        PaymentJob::prepare_standing_create(dialog.bank_params(), order, today, &ids, created)?;
     dialog.inner.take_notices();
     dialog
         .run_payment(job, Vec::new(), Stage::First)

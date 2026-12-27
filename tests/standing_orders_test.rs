@@ -7,8 +7,9 @@ use std::sync::Arc;
 
 use fints_client::jobs::{
     self, AnyResume, BankClient, Cancelled, Credentials, Dialog, ExecutionDay, Instant, Interval,
-    InvalidReason, JobKind, LeadDays, Listing, NewScheduledTransfer, OrderStatus, PausedDialog,
-    Phase, ScheduledTransfer, StandingOrder, Step, Support, Transfer, TransferField,
+    InvalidReason, JobKind, LeadDays, Listing, NewScheduledTransfer, NewStandingOrder, OrderStatus,
+    PausedDialog, Phase, Schedule, ScheduledTransfer, StandingOrder, Step, Support, Transfer,
+    TransferField,
 };
 use fints_client::{
     Account, Allowance, BankConfig, Category, FinTSError, Pin, ProductId, SessionState, UserId,
@@ -18,7 +19,7 @@ use fints_client_testbank::{
     BankHandle, BankModel, Fault, JobSpec, Payee, ReqdExctnDt, TESTBANK_NOW, TESTBANK_TODAY,
     TanRule, TestBank, iban_de, profiles,
 };
-use jiff::civil::date;
+use jiff::civil::{Weekday, date};
 use rust_decimal::Decimal;
 
 fn client(handle: &BankHandle) -> BankClient {
@@ -1300,7 +1301,9 @@ fn new_scheduled(m: &BankModel) -> NewScheduledTransfer {
 /// account, whose UPD was never recorded) and the payee registered.
 fn comdirect_with_payee() -> BankModel {
     let mut m = profiles::comdirect();
-    m.accounts[0].allowed_jobs.extend(["HKCSB", "HKCSE"]);
+    m.accounts[0]
+        .allowed_jobs
+        .extend(["HKCSB", "HKCSE", "HKCDB", "HKCDE"]);
     let payees = &mut m.payments.as_mut().unwrap().payees;
     payees.push(Payee::new(
         &iban_de("87654321", "0000000042"),
@@ -1598,5 +1601,354 @@ async fn capabilities_report_create() {
             }
         ));
         assert_eq!((c.upd, c.tan_required), (upd, Some(true)));
+    }
+}
+
+// ── Creating standing orders (design 4.6) ───────────────────────────────
+
+/// Monthly on the 1st from 2026-07-01, no end.
+fn new_standing(m: &BankModel) -> NewStandingOrder {
+    let scheduled = new_scheduled(m);
+    NewStandingOrder {
+        transfer: scheduled.transfer,
+        schedule: Schedule {
+            first: date(2026, 7, 1),
+            last: None,
+            every: Interval::Months(1),
+            day: ExecutionDay::Day(1),
+        },
+    }
+}
+
+/// DKB: HKVPP + HKCDE + HKTAN with the schedule in the details and
+/// 1999-01-01 in the pain.001; the order is listed under the ID HICDE
+/// names and deleted. Without an end and with a last date.
+#[tokio::test]
+async fn create_list_and_delete_a_standing_order() {
+    for last in [None, Some(date(2027, 6, 1))] {
+        let handle = TestBank::new(dkb_with_payee()).handle();
+        let m = handle.model();
+        let mut dialog = open(&handle).await;
+        let mut order = new_standing(&m);
+        order.schedule.last = last;
+        let before = standing(&mut dialog, &m).await.orders.len();
+        let step = jobs::create_standing_order(&mut dialog, &order)
+            .await
+            .unwrap();
+        let (done, tans) = finish(&mut dialog, step).await;
+        assert!(tans > 0, "HIPINS J");
+        let created = done.value;
+        let id = created.order_id.clone().expect("HICDE names the order");
+        assert_eq!(created.end_to_end_id, "NEU-1");
+        assert_eq!(created.status, OrderStatus::Executed);
+        let check = created.payee_check.unwrap();
+        assert!(check.all_match() && check.payees.len() == 1, "{check:?}");
+
+        let wire = request_with(&handle, "HKCDE");
+        assert!(wire.contains("HKVPP"), "{wire}");
+        let details = match last {
+            None => "+20260701:M:1:1'",
+            Some(_) => "+20260701:M:1:1:20270601'",
+        };
+        assert!(wire.contains(details), "{wire}");
+        assert!(wire.contains("<Dt>1999-01-01</Dt>"), "{wire}");
+        assert_eq!(handle.payments()[0].order, "HKCDE");
+
+        let listing = standing(&mut dialog, &m).await;
+        assert_eq!(listing.orders.len(), before + 1);
+        let listed = listing
+            .orders
+            .iter()
+            .find(|o| o.order_id.as_ref() == Some(&id))
+            .unwrap();
+        assert_eq!(listed.schedule, order.schedule);
+        assert_eq!(listed.payment.amount, Decimal::new(123, 2));
+        assert_eq!(listed.payment.purpose, "Neuer Auftrag");
+
+        let step = jobs::delete_standing_order(&mut dialog, listed)
+            .await
+            .unwrap();
+        finish(&mut dialog, step).await;
+        let left = standing(&mut dialog, &m).await.orders;
+        assert_eq!(left.len(), before);
+        assert!(left.iter().all(|o| o.order_id.as_ref() != Some(&id)));
+        dialog.end().await.unwrap();
+        handle.assert_clean();
+    }
+}
+
+/// comdirect: a weekly order in pain.001.003.03 with a typed TAN, confirmed
+/// without an order ID.
+#[tokio::test]
+async fn comdirect_creates_a_weekly_standing_order_without_an_order_id() {
+    let m = with_standing(comdirect_with_payee(), |s| s.no_order_id_on_create = true);
+    let handle = TestBank::new(m).handle();
+    let m = handle.model();
+    let mut dialog = open(&handle).await;
+    let mut order = new_standing(&m);
+    // 2026-07-06 is a Monday.
+    order.schedule = Schedule {
+        first: date(2026, 7, 6),
+        last: None,
+        every: Interval::Weeks(1),
+        day: ExecutionDay::Weekday(Weekday::Monday),
+    };
+    let step = jobs::create_standing_order(&mut dialog, &order)
+        .await
+        .unwrap();
+    let (done, tans) = finish(&mut dialog, step).await;
+    assert_eq!(tans, 1);
+    assert_eq!(done.value.order_id, None);
+    let wire = request_with(&handle, "HKCDE");
+    assert!(wire.contains("pain.001.003.03"), "{wire}");
+    assert!(wire.contains("+20260706:W:1:1'"), "{wire}");
+    assert_eq!(handle.payments().len(), 1);
+    dialog.end().await.unwrap();
+    handle.assert_clean();
+}
+
+/// A bank that lists the new standing order only from the next dialog on.
+#[tokio::test]
+async fn a_created_standing_order_listed_only_in_the_next_dialog() {
+    let m = with_standing(dkb_with_payee(), |s| s.created_listed_later = true);
+    let handle = TestBank::new(m).handle();
+    let m = handle.model();
+    let mut dialog = open(&handle).await;
+    let before = standing(&mut dialog, &m).await.orders.len();
+    let step = jobs::create_standing_order(&mut dialog, &new_standing(&m))
+        .await
+        .unwrap();
+    finish(&mut dialog, step).await;
+    assert_eq!(standing(&mut dialog, &m).await.orders.len(), before);
+    dialog.end().await.unwrap();
+    let mut dialog = open(&handle).await;
+    assert_eq!(standing(&mut dialog, &m).await.orders.len(), before + 1);
+    dialog.end().await.unwrap();
+    handle.assert_clean();
+}
+
+/// A close match pauses for the user before any TAN; the pause and the TAN
+/// each freeze and thaw as an order-create ticket.
+#[tokio::test]
+async fn create_standing_with_a_close_match_across_freeze_and_thaw() {
+    let handle = TestBank::new(dkb_with_payee()).handle();
+    let m = handle.model();
+    let thaw = |dialog: Dialog| {
+        let json = dialog.freeze().unwrap().to_json().unwrap();
+        let paused = PausedDialog::from_json(&json).unwrap();
+        let Some(AnyResume::OrderCreate(resume)) = paused.pending() else {
+            panic!("an order-create ticket")
+        };
+        let dialog = Dialog::thaw(paused, &client(&handle), &creds(&m)).unwrap();
+        (dialog, resume)
+    };
+    let mut dialog = open(&handle).await;
+    let mut order = new_standing(&m);
+    order.transfer.payee_name = "Anna Beispel".into();
+    let step = jobs::create_standing_order(&mut dialog, &order)
+        .await
+        .unwrap();
+    let Step::NeedVopConfirmation(confirmation, _) = step else {
+        panic!("a payee check confirmation: {step:?}")
+    };
+    assert!(!confirmation.result.all_match());
+    assert!(handle.payments().is_empty());
+
+    let (mut dialog, resume) = thaw(dialog);
+    let step = dialog.confirm_vop(resume).await.unwrap();
+    assert!(matches!(step, Step::NeedTan(..)), "{step:?}");
+    let (mut dialog, resume) = thaw(dialog);
+    let step = dialog.poll(resume).await.unwrap();
+    let (done, _) = finish(&mut dialog, step).await;
+    assert!(!done.value.payee_check.unwrap().all_match());
+    assert_eq!(handle.payments().len(), 1);
+    dialog.end().await.unwrap();
+    handle.assert_clean();
+}
+
+/// Checked before contact, against DKB's HICDES (lead 1–30 days, months 1,
+/// 2, 3, 6, 12, days 1–30, no weekly orders); a bank without HKCDE. No
+/// HKCDE is sent.
+#[tokio::test]
+async fn standing_create_is_checked_before_sending() {
+    let handle = TestBank::new(dkb_with_payee()).handle();
+    let m = handle.model();
+    let mut dialog = open(&handle).await;
+    let rules = standing_rules(&dialog);
+    let create = rules.create.clone().unwrap();
+    assert_eq!(create.lead_days, LeadDays { min: 1, max: 30 });
+    let good = new_standing(&m);
+    let with = |first: jiff::civil::Date, every: Interval, day: ExecutionDay| {
+        let mut o = good.clone();
+        o.schedule = Schedule {
+            first,
+            last: None,
+            every,
+            day,
+        };
+        o
+    };
+    let monthly = Interval::Months(1);
+    let day = ExecutionDay::Day;
+    // Both ends of the lead time.
+    for (first, d) in [(date(2026, 6, 16), 16), (date(2026, 7, 15), 15)] {
+        let order = with(first, monthly, day(d));
+        assert!(order.check(&rules, TESTBANK_TODAY, Some("X")).is_ok());
+    }
+    let mut ends_early = good.clone();
+    ends_early.schedule.last = Some(date(2026, 6, 30));
+    let mut instant = good.clone();
+    instant.transfer.instant = Instant::Require;
+    let mut no_amount = good.clone();
+    no_amount.transfer.amount = Decimal::ZERO;
+    let first = good.schedule.first;
+    use InvalidReason as R;
+    use TransferField as F;
+    for (order, field, reason) in [
+        (
+            with(date(2026, 6, 15), monthly, day(15)),
+            F::FirstExecution,
+            R::OutsideLeadTime,
+        ),
+        (
+            with(date(2026, 7, 16), monthly, day(16)),
+            F::FirstExecution,
+            R::OutsideLeadTime,
+        ),
+        (
+            with(first, Interval::Months(4), day(1)),
+            F::Schedule,
+            R::NotOffered,
+        ),
+        (
+            with(date(2026, 6, 30), monthly, ExecutionDay::Ultimo),
+            F::Schedule,
+            R::NotOffered,
+        ),
+        (
+            with(
+                date(2026, 7, 6),
+                Interval::Weeks(1),
+                ExecutionDay::Weekday(Weekday::Monday),
+            ),
+            F::Schedule,
+            R::NotOffered,
+        ),
+        (
+            with(first, monthly, ExecutionDay::Weekday(Weekday::Monday)),
+            F::Schedule,
+            R::OffSchedule,
+        ),
+        (
+            with(first, monthly, day(2)),
+            F::FirstExecution,
+            R::OffSchedule,
+        ),
+        (ends_early, F::LastExecution, R::OffSchedule),
+        (instant, F::Instant, R::NotOffered),
+        (no_amount, F::Amount, R::NotPositive),
+    ] {
+        let err = jobs::create_standing_order(&mut dialog, &order)
+            .await
+            .unwrap_err();
+        let FinTSError::InvalidTransfer(e) = err else {
+            panic!("{err:?}")
+        };
+        assert_eq!((e.field, e.reason), (field, reason), "{:?}", order.schedule);
+    }
+    assert_eq!(orders_sent(&handle, "HKCDE"), 0);
+    dialog.end().await.unwrap();
+
+    let mut m = with_standing(dkb_with_payee(), |s| s.params.retain(|p| p.0 != "HICDES"));
+    m.jobs.remove("HKCDE");
+    let handle = TestBank::new(m).handle();
+    let m = handle.model();
+    let mut dialog = open(&handle).await;
+    let caps = dialog.capabilities(&[]);
+    let job = caps.accounts[0].job(JobKind::CreateStandingOrder).unwrap();
+    assert_eq!(job.support, Support::NotOffered);
+    let rules = standing_rules(&dialog);
+    assert_eq!(rules.create, None);
+    let order = new_standing(&m);
+    let e = order.check(&rules, TESTBANK_TODAY, None).unwrap_err();
+    assert_eq!((e.field, e.reason), (F::Schedule, R::NotOffered));
+    let err = jobs::create_standing_order(&mut dialog, &order)
+        .await
+        .unwrap_err();
+    assert!(matches!(err, FinTSError::VersionMismatch(_)), "{err:?}");
+    assert_eq!(orders_sent(&handle, "HKCDE"), 0);
+    dialog.end().await.unwrap();
+    handle.assert_clean();
+}
+
+/// The answer to the TAN or to the order itself is cut: the outcome is
+/// unknown, and HKCDE is not sent again.
+#[tokio::test]
+async fn cut_wire_after_a_standing_create_is_an_unknown_outcome() {
+    for at_tan in [true, false] {
+        let http = TestBank::new(comdirect_with_payee())
+            .fault(
+                move |r| {
+                    if at_tan {
+                        r.has("HKTAN") && !r.has("HKCDE") && !r.has("HKIDN")
+                    } else {
+                        r.has("HKCDE")
+                    }
+                },
+                Fault::CutWire(60),
+            )
+            .serve()
+            .await;
+        let handle = http.handle();
+        let m = handle.model();
+        let client = http
+            .client(&ProductId::new("TEST-123"))
+            .with_now(TESTBANK_NOW);
+        let mut dialog = open_with(&client, handle).await;
+        let mut result = jobs::create_standing_order(&mut dialog, &new_standing(&m)).await;
+        if at_tan {
+            let Ok(Step::NeedTan(_, resume)) = result else {
+                panic!("{result:?}")
+            };
+            result = dialog.submit_tan(resume, "123456").await;
+        }
+        let err = result.unwrap_err();
+        let FinTSError::PaymentOutcomeUnknown {
+            end_to_end_id,
+            message_id,
+        } = &err
+        else {
+            panic!("{err:?}")
+        };
+        assert_eq!(end_to_end_id, "NEU-1");
+        assert_eq!(orders_sent(handle, "HKCDE"), 1, "never sent again");
+        let held = handle.payments();
+        assert_eq!(held.len(), usize::from(at_tan));
+        assert!(held.iter().all(|p| p.msg_id == *message_id));
+    }
+}
+
+/// HKCDE in the capabilities: support, UPD and TAN, and the rules of both
+/// recorded banks.
+#[tokio::test]
+async fn capabilities_report_standing_create() {
+    for (m, upd) in [
+        (profiles::dkb(), Allowance::Yes),
+        (profiles::comdirect(), Allowance::No),
+    ] {
+        let handle = TestBank::new(m).handle();
+        let dialog = open(&handle).await;
+        let caps = dialog.capabilities(&[]);
+        let c = caps.accounts[0].job(JobKind::CreateStandingOrder).unwrap();
+        assert!(matches!(
+            c.support,
+            Support::Available {
+                code: "HKCDE",
+                version: 1,
+                ..
+            }
+        ));
+        assert_eq!((c.upd, c.tan_required), (upd, Some(true)));
+        assert!(standing_rules(&dialog).create.is_some());
     }
 }

@@ -650,8 +650,8 @@ impl State {
 
         let tan = hktan(req);
         if [
-            "HKVPP", "HKVPA", "HKCCS", "HKIPZ", "HKIPS", "HKCSE", "HKCSA", "HKCSL", "HKCDN",
-            "HKCDL",
+            "HKVPP", "HKVPA", "HKCCS", "HKIPZ", "HKIPS", "HKCSE", "HKCSA", "HKCSL", "HKCDE",
+            "HKCDN", "HKCDL",
         ]
         .iter()
         .any(|c| req.has(c))

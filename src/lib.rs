@@ -4,7 +4,7 @@
 //! This crate reads balances, transactions and securities holdings, sends
 //! SEPA and instant transfers with the payee name check (Verification of
 //! Payee), lists, changes and deletes standing orders and scheduled
-//! transfers, and creates scheduled transfers.
+//! transfers, and creates both.
 //!
 //! Banks answer only clients registered with the Deutsche Kreditwirtschaft:
 //! register your app at <https://www.fints.org/de/hersteller/produktregistrierung>

@@ -308,8 +308,8 @@ const DKB_GIRO_JOBS: [&str; 33] = [
 ///   the TAN ([`OnMatch::Require`]).
 ///
 /// - **Standing orders, scheduled transfers:** HICDBS 1 and 2 (the model
-///   offers 1), HICDNS 1, HICDLS 1 and 2, HICSES 1, HICSAS 1, HICSBS 1, HICSLS
-///   1, as recorded; HIPINS `J` for HKCDB, HKCDN, HKCDL, HKCSB, HKCSE,
+///   offers 1), HICDES 1, HICDNS 1, HICDLS 1 and 2, HICSES 1, HICSAS 1, HICSBS 1, HICSLS
+///   1, as recorded; HIPINS `J` for HKCDB, HKCDE, HKCDN, HKCDL, HKCSB, HKCSE,
 ///   HKCSA, HKCSL;
 ///   HISPAS formats pain.001.001.03 and .09, so the client asks for .09
 ///   (live 2026-11-17, BPD). Listing (live 2026-11-29, seven orders on two
@@ -383,6 +383,7 @@ pub fn dkb() -> BankModel {
     jobs.insert("HKWPD", JobSpec::new(&[6]));
     jobs.insert("HKCDB", with_tan(&[1]));
     jobs.insert("HKCSB", with_tan(&[1]));
+    jobs.insert("HKCDE", with_tan(&[1]));
     jobs.insert("HKCDN", with_tan(&[1]));
     jobs.insert("HKCSE", with_tan(&[1]));
     jobs.insert("HKCSA", with_tan(&[1]));
@@ -460,6 +461,11 @@ pub fn dkb() -> BankModel {
     model.standing = Some(StandingModel {
         params: vec![
             ("HICDBS", 1, "1+1+0+N"),
+            (
+                "HICDES",
+                1,
+                "1+1+0+1:1:30:0102030612:010203040506070809101112131415161718192021222324252627282930",
+            ),
             ("HICDLS", 1, "1+1+0+1:30:N:N"),
             (
                 "HICDNS",
@@ -534,9 +540,9 @@ const PAIN001_09: &str = "urn:iso:std:iso:20022:tech:xsd:pain.001.001.09";
 ///   (live 2026-11-17, BPD). Unverified, default path: result as pain.002,
 ///   HKVPA with the TAN after a match.
 ///
-/// - **Standing orders, scheduled transfers:** HICDBS 1, HICDNS 1, HICDLS
+/// - **Standing orders, scheduled transfers:** HICDBS 1, HICDES 1, HICDNS 1, HICDLS
 ///   1, HICSES 1, HICSAS 1, HICSBS 1, HICSLS 1 as recorded; HIPINS `N` for
-///   HKCDB and HKCSB, `J` for HKCDN, HKCDL, HKCSE, HKCSA, HKCSL (live 2026-11-17, BPD). The
+///   HKCDB and HKCSB, `J` for HKCDE, HKCDN, HKCDL, HKCSE, HKCSA, HKCSL (live 2026-11-17, BPD). The
 ///   clearing account's UPD lists none of them (live 2026-11-17, UPD).
 ///   On the clearing account both are refused: HIRMG 9050, HIRMS 9380
 ///   twice, the second "Terminueberweisung-Auftragstyp ohne Girokonto …
@@ -595,7 +601,7 @@ pub fn comdirect() -> BankModel {
     jobs.insert("HKWPD", JobSpec::new(&[5]));
     jobs.insert("HKCDB", JobSpec::new(&[1]));
     jobs.insert("HKCSB", JobSpec::new(&[1]));
-    for code in ["HKCDN", "HKCDL", "HKCSE", "HKCSA", "HKCSL"] {
+    for code in ["HKCDE", "HKCDN", "HKCDL", "HKCSE", "HKCSA", "HKCSL"] {
         jobs.insert(code, with_tan(&[1]));
     }
 
@@ -675,6 +681,11 @@ pub fn comdirect() -> BankModel {
                 "HICDNS",
                 1,
                 "999+1+0+0:1:365:J:J:J:J:J:J:J:J:J:0102030612:010203040506070809101112131415161718192021222324252627282930:01:12345",
+            ),
+            (
+                "HICDES",
+                1,
+                "999+1+0+10:1:365:0102030612:010203040506070809101112131415161718192021222324252627282930:01:12345",
             ),
             ("HICDLS", 1, "999+1+0+1:1:N:N"),
         ],

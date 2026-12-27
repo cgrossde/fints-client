@@ -524,13 +524,15 @@ pub use instant_status::{InstantStatus, SepaOrderStatus, StatusSource, instant_s
 mod standing_orders;
 pub use crate::standing::{
     ChangeableFields, DeleteRules, ExecutionDay, Interval, LeadDays, Listing, NewScheduledTransfer,
-    NextExecution, OrderChanged, OrderCreated, OrderDeleted, OrderStatus, Payment, PaymentEdit,
-    Schedule, ScheduledTransfer, ScheduledTransferEdit, ScheduledTransferRules, StandingOrder,
-    StandingOrderChangeRules, StandingOrderEdit, StandingOrderRules, UnreadableOrder,
+    NewStandingOrder, NextExecution, OrderChanged, OrderCreated, OrderDeleted, OrderStatus,
+    Payment, PaymentEdit, Schedule, ScheduledTransfer, ScheduledTransferEdit,
+    ScheduledTransferRules, StandingOrder, StandingOrderChangeRules, StandingOrderCreateRules,
+    StandingOrderEdit, StandingOrderRules, UnreadableOrder,
 };
 pub use standing_orders::{
     change_scheduled_transfer, change_standing_order, create_scheduled_transfer,
-    delete_scheduled_transfer, delete_standing_order, scheduled_transfers, standing_orders,
+    create_standing_order, delete_scheduled_transfer, delete_standing_order, scheduled_transfers,
+    standing_orders,
 };
 mod transfer;
 pub use transfer::{
@@ -667,7 +669,7 @@ enum JobInput {
         found: Vec<DepotTransaction>,
     },
     /// HKCCS or HKIPZ with the payee check; also a new scheduled transfer
-    /// (HKCSE), and a change (HKCSA, HKCDN) or delete (HKCSL, HKCDL) of a
+    /// (HKCSE) or standing order (HKCDE), and a change (HKCSA, HKCDN) or delete (HKCSL, HKCDL) of a
     /// listed order, which go the same way.
     Transfer(Box<PaymentJob>),
     /// HKIPS; `min_wait` (seconds) is HIIPSS "Mindestwartezeit".

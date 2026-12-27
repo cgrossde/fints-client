@@ -13,13 +13,13 @@
 use jiff::civil::Time;
 
 use super::*;
-use crate::codec::defs::{HiCdn1, HiCsa1, HiCse1, HiIpz1, HiIpz2, HiVpp1};
+use crate::codec::defs::{HiCde1, HiCdn1, HiCsa1, HiCse1, HiIpz1, HiIpz2, HiVpp1};
 use crate::codec::{RawSegment, decode_segment};
 use crate::formats::pain001::{self, Pain001Descriptor, Pain001Version, PainIds};
 use crate::protocol::{FormatLists, VersionMismatch, VopDelivery};
 use crate::standing::{
-    NewScheduledTransfer, OrderChanged, OrderCreated, OrderDeleted, OrderDetails, OrderStatus,
-    ScheduledTransfer, ScheduledTransferEdit, ScheduledTransferRules, StandingOrder,
+    NewScheduledTransfer, NewStandingOrder, OrderChanged, OrderCreated, OrderDeleted, OrderDetails,
+    OrderStatus, ScheduledTransfer, ScheduledTransferEdit, ScheduledTransferRules, StandingOrder,
     StandingOrderEdit, StandingOrderRules,
 };
 
@@ -127,6 +127,8 @@ enum PaymentKind {
     /// HKCSL; `send_data`: the pain.001 goes with it (HICSLS "Senden der
     /// Auftragsdaten erforderlich").
     ScheduledDelete { order_id: String, send_data: bool },
+    /// HKCDE: a new standing order; the schedule is in the details.
+    StandingCreate { details: OrderDetails },
     /// HKCDN: a listed standing order as it is to run.
     StandingChange {
         order_id: String,
@@ -140,7 +142,7 @@ enum PaymentKind {
     },
 }
 
-/// A payment order in flight (also a new scheduled one), or a change or
+/// A payment order in flight (also a new scheduled or standing one), or a change or
 /// delete of a listed order: the pain.001 bytes as built, and the payee
 /// check so far. Part of a paused dialog (payments design 3.8). A delete
 /// without order data carries an empty pain.001 that is never sent.
@@ -359,6 +361,28 @@ impl PaymentJob {
         Self::build(params, kind, &checked, input, &descriptor, ids, created)
     }
 
+    /// HKCDE for `order` (docs/standing-orders-design.md 4.6): checked by
+    /// [`NewStandingOrder::check`], the pain.001 version chosen as for
+    /// HKCCS (`ReqdExctnDt` 1999-01-01: the schedule travels in the
+    /// details). Sends nothing.
+    pub(super) fn prepare_standing_create(
+        params: &BankParams,
+        order: &NewStandingOrder,
+        today: Date,
+        ids: &PainIds,
+        created: DateTime,
+    ) -> Result<Self> {
+        params.order_version(Order::CreateStanding)?;
+        let holder = upd_holder(params, &order.transfer.from);
+        let checked = order.check(&standing_rules(params), today, holder)?;
+        let descriptor = descriptor_for(params, Order::CreateStanding)?;
+        let input = checked.pain_input(false);
+        let kind = PaymentKind::StandingCreate {
+            details: OrderDetails::of(&order.schedule, None),
+        };
+        Self::build(params, kind, &checked, input, &descriptor, ids, created)
+    }
+
     /// HKCSA for `edit` (docs/standing-orders-design.md 4.3): checked by
     /// [`ScheduledTransferEdit::check`], a fresh pain.001 in the listed
     /// version with the new execution date. Sends nothing.
@@ -503,7 +527,7 @@ impl PaymentJob {
     pub(super) fn job(&self) -> Job {
         match self.kind {
             PaymentKind::Ccs | PaymentKind::Ipz { .. } => Job::Transfer,
-            PaymentKind::ScheduledCreate => Job::OrderCreate,
+            PaymentKind::ScheduledCreate | PaymentKind::StandingCreate { .. } => Job::OrderCreate,
             PaymentKind::ScheduledChange { .. } | PaymentKind::StandingChange { .. } => {
                 Job::OrderChange
             }
@@ -545,6 +569,12 @@ impl PaymentJob {
                 account: self.from.clone(),
                 data: send_data.then(|| (self.descriptor.clone(), self.pain.clone())),
                 order_id: order_id.clone(),
+            },
+            PaymentKind::StandingCreate { details } => Segment::StandingCreate {
+                account: self.from.clone(),
+                descriptor: self.descriptor.clone(),
+                pain: self.pain.clone(),
+                details: details.clone(),
             },
             PaymentKind::StandingChange { order_id, details } => Segment::StandingChange {
                 account: self.from.clone(),
@@ -679,7 +709,7 @@ impl PaymentJob {
     }
 
     /// The job's value from the answer that ended it: a transfer's
-    /// receipt, a new order's HICSE, a change's HICSA, a delete's status.
+    /// receipt, a new order's HICSE or HICDE, a change's HICSA, a delete's status.
     pub(super) fn value(&self, response: &Response, params: &BankParams, sent_on: Date) -> Value {
         let status = if executed(response) {
             OrderStatus::Executed
@@ -690,12 +720,14 @@ impl PaymentJob {
             PaymentKind::Ccs | PaymentKind::Ipz { .. } => {
                 Value::Transfer(self.receipt(response, params, sent_on))
             }
-            PaymentKind::ScheduledCreate => Value::OrderCreated(OrderCreated {
-                order_id: read_created_order_id(response),
-                end_to_end_id: self.end_to_end_id.clone(),
-                status,
-                payee_check: self.payee_check(),
-            }),
+            PaymentKind::ScheduledCreate | PaymentKind::StandingCreate { .. } => {
+                Value::OrderCreated(OrderCreated {
+                    order_id: read_created_order_id(response, self.code()),
+                    end_to_end_id: self.end_to_end_id.clone(),
+                    status,
+                    payee_check: self.payee_check(),
+                })
+            }
             PaymentKind::ScheduledChange { order_id }
             | PaymentKind::StandingChange { order_id, .. } => {
                 let (new, previous) = read_new_order_id(response, self.code()).unzip();
@@ -764,6 +796,7 @@ impl PaymentKind {
             Self::ScheduledCreate => "HKCSE",
             Self::ScheduledChange { .. } => "HKCSA",
             Self::ScheduledDelete { .. } => "HKCSL",
+            Self::StandingCreate { .. } => "HKCDE",
             Self::StandingChange { .. } => "HKCDN",
             Self::StandingDelete { .. } => "HKCDL",
         }
@@ -805,14 +838,19 @@ fn listed_descriptor(listed: &str) -> Result<Pain001Descriptor> {
     })
 }
 
-/// HICSE "Auftragsidentifikation"; none when the bank sent no HICSE or
-/// left it empty, and an unreadable one is logged, never an error (the
-/// order is in).
-fn read_created_order_id(response: &Response) -> Option<String> {
-    match decode_segment::<HiCse1>(response.find_segment("HICSE")?) {
-        Ok((_, v)) => v.order_id.map(|id| id.as_str().to_string()),
+/// HICSE (for HKCSE) or HICDE (for HKCDE) "Auftragsidentifikation"; none
+/// when the bank sent no such segment or left it empty, and an unreadable
+/// one is logged, never an error (the order is in).
+fn read_created_order_id(response: &Response, order: &str) -> Option<String> {
+    let id = if order == "HKCSE" {
+        decode_segment::<HiCse1>(response.find_segment("HICSE")?).map(|(_, v)| v.order_id)
+    } else {
+        decode_segment::<HiCde1>(response.find_segment("HICDE")?).map(|(_, v)| v.order_id)
+    };
+    match id {
+        Ok(id) => id.map(|id| id.as_str().to_string()),
         Err(e) => {
-            warn!("[FinTS] HICSE unreadable: {e}");
+            warn!("[FinTS] {order}: the order ID is unreadable: {e}");
             None
         }
     }
@@ -856,6 +894,7 @@ fn standing_rules(params: &BankParams) -> StandingOrderRules {
         .bpd()
         .and_then(|b| b.standing_order_rules())
         .unwrap_or(StandingOrderRules {
+            create: None,
             change: None,
             delete: None,
         })

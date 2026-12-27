@@ -10,6 +10,8 @@ pub mod hicazs;
 pub mod hiccss;
 pub mod hicdb;
 pub mod hicdbs;
+pub mod hicde;
+pub mod hicdes;
 pub mod hicdls;
 pub mod hicdn;
 pub mod hicdns;
@@ -47,6 +49,7 @@ pub mod hiwpds;
 pub mod hkcaz;
 pub mod hkccs;
 pub mod hkcdb;
+pub mod hkcde;
 pub mod hkcdl;
 pub mod hkcdn;
 pub mod hkcsa;
@@ -83,6 +86,8 @@ pub use hicazs::{CamtTurnoverParameters1, HiCazs1};
 pub use hiccss::HiCcss1;
 pub use hicdb::{HiCdb1, StandingOrderDetails3, Suspension3};
 pub use hicdbs::{HiCdbs1, StandingOrderListParameters1};
+pub use hicde::HiCde1;
+pub use hicdes::{HiCdes1, StandingOrderCreateParameters1};
 pub use hicdls::{HiCdls1, StandingOrderDeleteParameters1};
 pub use hicdn::HiCdn1;
 pub use hicdns::{HiCdns1, StandingOrderChangeParameters1};
@@ -127,6 +132,7 @@ pub use hiwpds::{DepotListParameters2, HiWpds5, HiWpds6};
 pub use hkcaz::{HkCaz1, SupportedCamtMessages1};
 pub use hkccs::HkCcs1;
 pub use hkcdb::HkCdb1;
+pub use hkcde::HkCde1;
 pub use hkcdl::HkCdl1;
 pub use hkcdn::HkCdn1;
 pub use hkcsa::HkCsa1;
@@ -244,7 +250,10 @@ pub(crate) mod testing {
             super::hicse::SAMPLES,
             super::hicses::SAMPLES,
             super::hicsls::SAMPLES,
+            super::hicde::SAMPLES,
+            super::hicdes::SAMPLES,
             super::hkcdb::SAMPLES,
+            super::hkcde::SAMPLES,
             super::hkcdl::SAMPLES,
             super::hkcdn::SAMPLES,
             super::hkcsa::SAMPLES,

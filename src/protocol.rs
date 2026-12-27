@@ -165,6 +165,13 @@ pub(crate) enum Segment {
         data: Option<(String, Vec<u8>)>,
         order_id: String,
     },
+    /// HKCDE: create a standing order, the pain.001 bytes as built.
+    StandingCreate {
+        account: Account,
+        descriptor: String,
+        pain: Vec<u8>,
+        details: crate::standing::OrderDetails,
+    },
     /// HKCDN: change a standing order, the pain.001 bytes as built.
     StandingChange {
         account: Account,
@@ -400,6 +407,22 @@ impl Segment {
                     &with_flag(account),
                     data.as_ref().map(|(d, p)| (d.as_str(), p.as_slice())),
                     order_id,
+                )
+            }
+            Segment::StandingCreate {
+                account,
+                descriptor,
+                pain,
+                details,
+            } => {
+                let version = params.order_version(Order::CreateStanding)?;
+                request::hkcde(
+                    number,
+                    version,
+                    &with_flag(account),
+                    descriptor,
+                    pain,
+                    details,
                 )
             }
             Segment::StandingChange {

@@ -129,11 +129,13 @@ pub enum InvalidReason {
     /// The bank does not let this order (or this field of it) change: the
     /// listed order says "Auftrag änderbar" or "löschbar" `N`.
     NotChangeable,
-    /// The bank does not offer the job (no HICSES, HICSAS, HICSLS, HICDNS,
-    /// HICDLS), or this interval or execution day (HICDNS); on
+    /// The bank does not offer the job (no HICSES, HICSAS, HICSLS, HICDES,
+    /// HICDNS, HICDLS), or this interval or execution day (HICDES,
+    /// HICDNS); on
     /// [`TransferField::Instant`]: a scheduled transfer is never instant.
     NotOffered,
-    /// A date outside the bank's lead time (HICSES, HICSAS, HICDNS: today + min
+    /// A date outside the bank's lead time (HICSES, HICSAS, HICDES,
+    /// HICDNS: today + min
     /// to today + max days).
     OutsideLeadTime,
     /// A standing order's schedule that does not hold together: a weekday

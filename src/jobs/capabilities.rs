@@ -35,6 +35,8 @@ pub enum JobKind {
     ChangeScheduledTransfer,
     /// HKCSL, deleting a scheduled transfer.
     DeleteScheduledTransfer,
+    /// HKCDE, creating a standing order.
+    CreateStandingOrder,
     /// HKCDN, changing a standing order.
     ChangeStandingOrder,
     /// HKCDL, deleting a standing order.
@@ -43,7 +45,7 @@ pub enum JobKind {
 
 impl JobKind {
     /// Every job, in the order of [`Capabilities`].
-    pub const ALL: [JobKind; 14] = [
+    pub const ALL: [JobKind; 15] = [
         JobKind::Balance,
         JobKind::Transactions,
         JobKind::Holdings,
@@ -56,6 +58,7 @@ impl JobKind {
         JobKind::CreateScheduledTransfer,
         JobKind::ChangeScheduledTransfer,
         JobKind::DeleteScheduledTransfer,
+        JobKind::CreateStandingOrder,
         JobKind::ChangeStandingOrder,
         JobKind::DeleteStandingOrder,
     ];
@@ -75,6 +78,7 @@ impl JobKind {
             JobKind::CreateScheduledTransfer => &["HKCSE"],
             JobKind::ChangeScheduledTransfer => &["HKCSA"],
             JobKind::DeleteScheduledTransfer => &["HKCSL"],
+            JobKind::CreateStandingOrder => &["HKCDE"],
             JobKind::ChangeStandingOrder => &["HKCDN"],
             JobKind::DeleteStandingOrder => &["HKCDL"],
         }
@@ -94,6 +98,7 @@ impl JobKind {
             JobKind::CreateScheduledTransfer => Order::CreateScheduledTransfer,
             JobKind::ChangeScheduledTransfer => Order::ChangeScheduledTransfer,
             JobKind::DeleteScheduledTransfer => Order::DeleteScheduledTransfer,
+            JobKind::CreateStandingOrder => Order::CreateStanding,
             JobKind::ChangeStandingOrder => Order::ChangeStanding,
             JobKind::DeleteStandingOrder => Order::DeleteStanding,
         }
@@ -185,8 +190,8 @@ impl AccountCapabilities {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Capabilities {
     pub accounts: Vec<AccountCapabilities>,
-    /// What the bank allows with standing orders (HICDNS, HICDLS); `None`
-    /// without HICDBS. Bank-wide, unlike the per-account jobs.
+    /// What the bank allows with standing orders (HICDES, HICDNS, HICDLS);
+    /// `None` without HICDBS and HICDES. Bank-wide, unlike the per-account jobs.
     pub standing_orders: Option<StandingOrderRules>,
     /// What the bank allows with scheduled transfers (HICSES, HICSAS,
     /// HICSLS); `None` without HICSBS and HICSES.

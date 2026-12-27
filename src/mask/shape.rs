@@ -111,8 +111,8 @@ impl Format {
     pub(crate) fn pain(code: &str, de: usize) -> Option<Format> {
         match (code, de) {
             (
-                "HKCCS" | "HKIPZ" | "HIIPS" | "HICDB" | "HKCDN" | "HKCDL" | "HICSB" | "HKCSA"
-                | "HKCSE" | "HKCSL",
+                "HKCCS" | "HKIPZ" | "HIIPS" | "HICDB" | "HKCDE" | "HKCDN" | "HKCDL" | "HICSB"
+                | "HKCSA" | "HKCSE" | "HKCSL",
                 3,
             )
             | ("HIVPP", 5) => Some(Format::Pain),

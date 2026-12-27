@@ -74,6 +74,7 @@ Free functions in `jobs`, over an open `&mut Dialog`. Each builds its request th
 | `holdings` | `&Account`, `Option<Currency>` | `Vec<SecurityHolding>` |
 | `depot_transactions` | `&Account`, `Option<Range>` | `Vec<DepotTransaction>` |
 | `standing_orders`, `scheduled_transfers` | `&Account` | `Listing<StandingOrder>`, `Listing<ScheduledTransfer>`: HKCDB/HKCSB with the HISPAS pain.001 descriptors the reader knows; an order that does not parse goes to `Listing::unreadable` (segment and error), 3010 is an empty list, 3041 stays a notice. Details in [standing-orders-design.md](standing-orders-design.md) 4.1 and 4.2. |
+| `create_standing_order` | `&NewStandingOrder { transfer, schedule }` | `OrderCreated`: HKCDE, the flow of a transfer; checked before sending against HICDES. Details in [standing-orders-design.md](standing-orders-design.md) 4.6. |
 | `create_scheduled_transfer` | `&NewScheduledTransfer { transfer, execution_date }` | `OrderCreated`: HKCSE, the flow of a transfer; checked before sending against HICSES. Details in [standing-orders-design.md](standing-orders-design.md) 4.6. |
 | `change_scheduled_transfer`, `change_standing_order` | `&ScheduledTransferEdit`, `&StandingOrderEdit` (from the listed order's `edit()`) | `OrderChanged`: HKCSA/HKCDN with the payee check where HIVPPS lists the order, then the TAN; checked before sending against the bank's rules. Details in [standing-orders-design.md](standing-orders-design.md) 4.3. |
 | `delete_scheduled_transfer`, `delete_standing_order` | `&ScheduledTransfer`, `&StandingOrder` (as listed) | `OrderDeleted`: HKCSL/HKCDL with the order data where the bank asks for it, then the TAN; a lost answer is `OrderOutcomeUnknown`. Details in [standing-orders-design.md](standing-orders-design.md) 4.4. |
@@ -97,7 +98,7 @@ Free functions in `jobs`, over an open `&mut Dialog`. Each builds its request th
 ```rust
 pub struct Capabilities {
     pub accounts: Vec<AccountCapabilities>,
-    pub standing_orders: Option<StandingOrderRules>,          // HICDNS, HICDLS; None without HICDBS
+    pub standing_orders: Option<StandingOrderRules>,          // HICDES, HICDNS, HICDLS; None without HICDBS and HICDES
     pub scheduled_transfers: Option<ScheduledTransferRules>,  // HICSES, HICSAS, HICSLS; None without HICSBS and HICSES
 }
 pub struct AccountCapabilities { pub key: AccountKey, pub in_upd: bool, pub jobs: Vec<JobCapability>, pub payee_check: Option<VopSupport> }
@@ -110,7 +111,7 @@ pub enum Support {
 }
 ```
 
-`JobKind` is the public job enum (`ALL` lists fourteen: balance, transactions, holdings, depot transactions, transfer, instant transfer, instant status, listing standing orders and scheduled transfers, creating a scheduled transfer, changing and deleting each kind); `AccountCapabilities::job(JobKind)` looks one up. `upd` is the allowance of the order that would be sent; it is information, never blocking. `tan_required` is the `order_tan` result (override, learned code, HIPINS), `None` when nothing says. `Transactions` reports HKCAZ or HKKAZ by the rule `jobs::transactions` uses. The session variant lacks the client's TAN overrides (they live in `BankConfig`). A version 0 UPD (dialog-only, Consorsbank) is not stored: `SessionState::capabilities(&[])` has no accounts, and with named accounts every allowance is `Unknown` and `in_upd` false; `Dialog::capabilities` has the UPD.
+`JobKind` is the public job enum (`ALL` lists fifteen: balance, transactions, holdings, depot transactions, transfer, instant transfer, instant status, listing standing orders and scheduled transfers, creating, changing and deleting each kind); `AccountCapabilities::job(JobKind)` looks one up. `upd` is the allowance of the order that would be sent; it is information, never blocking. `tan_required` is the `order_tan` result (override, learned code, HIPINS), `None` when nothing says. `Transactions` reports HKCAZ or HKKAZ by the rule `jobs::transactions` uses. The session variant lacks the client's TAN overrides (they live in `BankConfig`). A version 0 UPD (dialog-only, Consorsbank) is not stored: `SessionState::capabilities(&[])` has no accounts, and with named accounts every allowance is `Unknown` and `in_upd` false; `Dialog::capabilities` has the UPD.
 
 ## 5. Frozen dialogs
 

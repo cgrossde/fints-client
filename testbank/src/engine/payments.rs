@@ -13,10 +13,10 @@ use std::str::FromStr;
 
 use fints_client::codec::defs::common::{Kti1, Tsp1};
 use fints_client::codec::defs::{
-    HiCcss1, HiCdn1, HiCsa1, HiCse1, HiIps1, HiIpss1, HiIpz1, HiIpz2, HiIpzs1, HiIpzs2, HiVpas1,
-    HiVpp1, HiVpps1, HkCcs1, HkCdl1, HkCdn1, HkCsa1, HkCse1, HkCsl1, HkIps1, HkIpz1, HkIpz2,
-    HkVpa1, HkVpp1, InstantPaymentParameters1, InstantPaymentParameters2, InstantStatusParameters1,
-    PayeeCheckParameters1, PayeeCheckResult1, StandingOrderDetails3,
+    HiCcss1, HiCde1, HiCdn1, HiCsa1, HiCse1, HiIps1, HiIpss1, HiIpz1, HiIpz2, HiIpzs1, HiIpzs2,
+    HiVpas1, HiVpp1, HiVpps1, HkCcs1, HkCde1, HkCdl1, HkCdn1, HkCsa1, HkCse1, HkCsl1, HkIps1,
+    HkIpz1, HkIpz2, HkVpa1, HkVpp1, InstantPaymentParameters1, InstantPaymentParameters2,
+    InstantStatusParameters1, PayeeCheckParameters1, PayeeCheckResult1, StandingOrderDetails3,
 };
 use fints_client::codec::{Bin, Dat, Jn, RawSegment, Tim};
 use quick_xml::Reader;
@@ -44,7 +44,7 @@ const EXECUTION_DATE: &str = "1999-01-01";
 pub(super) fn is_payment(code: &str) -> bool {
     matches!(
         code,
-        "HKCCS" | "HKIPZ" | "HKCSE" | "HKCSA" | "HKCSL" | "HKCDN" | "HKCDL"
+        "HKCCS" | "HKIPZ" | "HKCSE" | "HKCSA" | "HKCSL" | "HKCDE" | "HKCDN" | "HKCDL"
     )
 }
 
@@ -260,6 +260,18 @@ fn parts(code: &str, raw: &RawSegment) -> Result<Parts, String> {
                 details: None,
             }
         }
+        ("HKCDE", 1) => {
+            let s = decode::<HkCde1>(raw)?;
+            Parts {
+                version,
+                account: s.account,
+                descriptor: s.descriptor.as_str().into(),
+                message: s.message.0,
+                convert: false,
+                order_id: None,
+                details: Some(s.details),
+            }
+        }
         ("HKIPZ", 1) => {
             let s = decode::<HkIpz1>(raw)?;
             Parts {
@@ -358,6 +370,7 @@ fn order_code(code: &str) -> &'static str {
     match code {
         "HKCCS" => "HKCCS",
         "HKCSE" => "HKCSE",
+        "HKCDE" => "HKCDE",
         "HKCSA" => "HKCSA",
         "HKCSL" => "HKCSL",
         "HKCDN" => "HKCDN",
@@ -385,7 +398,7 @@ fn check_order(
     let parts = parts(code, raw)?;
     let (offered, formats) = match code {
         "HKCCS" => (p.hkccs, &p.hkccs_formats),
-        "HKCSE" => (m.jobs.contains_key(code), &p.hkccs_formats),
+        "HKCSE" | "HKCDE" => (m.jobs.contains_key(code), &p.hkccs_formats),
         _ => (p.hkipz_versions.contains(&parts.version), &p.hkipz_formats),
     };
     if !offered {
@@ -570,10 +583,13 @@ pub(super) fn execute_payment(
     let order_id = match c.code {
         "HKIPZ" => Some(format!("INST{:04}", done.len() + 1)),
         "HKCSE" => Some(format!("TU{}", 9001 + done.len())),
+        "HKCDE" => Some(format!("DA{}", 9001 + done.len())),
         _ => None,
     };
     let scheduled = c.code == "HKCSE";
+    let standing = c.code == "HKCDE";
     let execution_date = scheduled.then(|| c.pain.exec_date.parse().ok()).flatten();
+    let details = c.parts.details.as_ref().map(sent_details);
     done.push(Payment {
         order: c.code,
         version: c.parts.version,
@@ -589,17 +605,19 @@ pub(super) fn execute_payment(
         new_order_id: None,
         purpose: c.pain.purpose,
         execution_date,
-        details: None,
+        details,
         vop_id,
         status_polls: 0,
     });
-    if scheduled {
+    if scheduled || standing {
         let unnamed = m.standing.as_ref().is_some_and(|s| s.no_order_id_on_create);
-        return Ok(
-            Answer::code("0020", "Auftrag zur Ausführung vorgemerkt").with_data(HiCse1 {
-                order_id: order_id.filter(|_| !unnamed).as_deref().map(an),
-            }),
-        );
+        let order_id = order_id.filter(|_| !unnamed).as_deref().map(an);
+        let text = "Auftrag zur Ausführung vorgemerkt";
+        let answer = Answer::code("0020", text);
+        return Ok(match scheduled {
+            true => answer.with_data(HiCse1 { order_id }),
+            false => answer.with_data(HiCde1 { order_id }),
+        });
     }
     let mut answer = Answer::code("0020", TEXT_OK);
     if let Some(order_id) = order_id {
@@ -637,6 +655,16 @@ pub(super) fn execute_payment(
     Ok(answer)
 }
 
+fn sent_details(d: &StandingOrderDetails3) -> SentDetails {
+    SentDetails {
+        first: d.first.clamped(),
+        unit: d.unit.as_str().to_string(),
+        interval: d.interval.value() as u8,
+        day: d.day.value() as u8,
+        last: d.last.map(|l| l.clamped()),
+    }
+}
+
 /// Carries out a checked change or delete: records it (later listings
 /// apply it) and answers `0020`, with HICSA for a change.
 fn execute_listed(
@@ -657,13 +685,7 @@ fn execute_listed(
         .details
         .as_ref()
         .filter(|_| c.code == "HKCDN")
-        .map(|d| SentDetails {
-            first: d.first.clamped(),
-            unit: d.unit.as_str().to_string(),
-            interval: d.interval.value() as u8,
-            day: d.day.value() as u8,
-            last: d.last.map(|l| l.clamped()),
-        });
+        .map(sent_details);
     let execution_date = (c.code == "HKCSA")
         .then(|| c.pain.exec_date.parse().ok())
         .flatten();
@@ -739,7 +761,7 @@ fn check_standing(
     let Some(details) = parts.details.clone() else {
         return Err(format!("{code} without Dauerauftragdetails"));
     };
-    let listed = super::standing::current_standing(s, done)
+    let listed = super::standing::current_standing(m, s, done)
         .into_iter()
         .find(|o| o.account == account.number && o.order_id.as_deref() == Some(&order_id));
     let Some(listed) = listed else {
@@ -1253,7 +1275,7 @@ impl State {
             return self.vpa_with_tan(m, req, t, dialog);
         }
         let order = [
-            "HKCCS", "HKIPZ", "HKCSE", "HKCSA", "HKCSL", "HKCDN", "HKCDL",
+            "HKCCS", "HKIPZ", "HKCSE", "HKCSA", "HKCSL", "HKCDE", "HKCDN", "HKCDL",
         ]
         .into_iter()
         .find(|c| present.contains(c));

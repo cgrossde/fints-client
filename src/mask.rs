@@ -530,7 +530,7 @@ const ORDER: Parts = &[(&[], Id(IdClass::OrderId))];
 const IBAN: Parts = &[(&[], Id(IdClass::Iban))];
 const STARS: Parts = &[(&[], Star)];
 const DATE: Parts = &[(&[], Hide::Date)];
-/// Dauerauftragdetails (HICDB 5, HKCDN 6, HKCDL 6): first and last
+/// Dauerauftragdetails (HICDB 5, HKCDE 4, HKCDN 6, HKCDL 6): first and last
 /// execution date; unit, interval and day stay.
 const ORDER_DETAILS: Parts = &[(&[0, 4], Hide::Date)];
 /// Aussetzung (HICDB 6): from, until; the deviating amount (value and
@@ -586,6 +586,8 @@ impl Policy {
             "HKCCS" | "HKIPZ" if version <= 2 => at(&[(1, KTI)]),
             "HKCSE" if version == 1 => at(&[(1, KTI)]),
             "HICSE" if version == 1 => at(&[(1, ORDER)]),
+            "HKCDE" if version == 1 => at(&[(1, KTI), (4, ORDER_DETAILS)]),
+            "HICDE" if version == 1 => at(&[(1, ORDER)]),
             "HKIPS" if version == 1 => at(&[(1, KTI), (3, ORDER)]),
             "HIIPS" if version == 1 => at(&[(1, KTI), (4, ORDER)]),
             "HIIPZ" if version <= 2 => at(&[(1, ORDER)]),

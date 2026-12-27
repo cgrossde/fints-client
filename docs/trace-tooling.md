@@ -56,7 +56,7 @@ Code: `src/mask/pseudonym.rs` (`Identities`, one per recorder), applied by `mask
 
 | Class | Stand-in | Where |
 |---|---|---|
-| own IBAN | alias of the account part | KTI (HKSAL, HKKAZ, HKCAZ, HKTAN, HKCCS, HKIPZ, HKIPS, HKCDB, HKCDN, HKCDL, HKCSB, HKCSE, HKCSA, HKCSL and the answers), KTZ (HISPA), HIUPD 2; MT940 `:25:`; the statement's own account in camt (`…/Acct/Id/IBAN`); the debtor account of a pain.001 |
+| own IBAN | alias of the account part | KTI (HKSAL, HKKAZ, HKCAZ, HKTAN, HKCCS, HKIPZ, HKIPS, HKCDB, HKCDE, HKCDN, HKCDL, HKCSB, HKCSE, HKCSA, HKCSL and the answers), KTZ (HISPA), HIUPD 2; MT940 `:25:`; the statement's own account in camt (`…/Acct/Id/IBAN`); the debtor account of a pain.001 |
 | IBAN of anyone else | alias of the whole BBAN | HIVPP payee IBAN, IBAN-like words in HIRMG/HIRMS texts; MT940 `:86:` `?31` (also when the bank wrapped it over two lines) and `IBAN+`; every other camt and pain `IBAN` |
 | account number | alias | KTV, KTI and KTZ number; every word of six or more digits in HIRMG/HIRMS texts (a user ID, a BLZ or an undotted date there goes too; live 2026-11-29, comdirect quoted the user ID in a 9380 text); MT940 `:25:` and `:86:` `?31` when not an IBAN; MT535 `:97A:` depot number; camt `…Acct/Id/Othr/Id` |
 | user ID | alias | user and customer ID: HKIDN 2, HNSHK and HNVSK key name, HIUPA 1, HIUPD 3 |

@@ -128,10 +128,10 @@ pub struct StandingModel {
     /// TAN follows in the same answer without HKVPA, as DKB does (live
     /// 2026-12-01).
     pub payee_check_skipped_when_unchanged: bool,
-    /// HKCSE: HICSE comes without an order ID (Messages C.10.2.2.1:
-    /// optional). The order has one, and the listing shows it.
+    /// HKCSE, HKCDE: HICSE or HICDE comes without an order ID (Messages C.10.2.2.1,
+    /// C.10.2.3.1: optional). The order has one, and the listing shows it.
     pub no_order_id_on_create: bool,
-    /// HKCSE: the new order is not in a listing of the dialog that created
+    /// HKCSE, HKCDE: the new order is not in a listing of the dialog that created
     /// it, only from the next dialog on, as DKB does with a changed order
     /// (live 2026-12-01; for a new one unverified).
     pub created_listed_later: bool,
@@ -175,7 +175,7 @@ pub struct ListedStandingOrder {
     pub unreadable: bool,
 }
 
-/// "Dauerauftragdetails" as an HKCDN sent them; the first date clamped to
+/// "Dauerauftragdetails" as an HKCDE or HKCDN sent them; the first date clamped to
 /// the month.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SentDetails {
@@ -843,13 +843,13 @@ pub enum OnMatch {
 }
 
 /// A payment the bank executed (after the TAN, or on an SCA waiver), a
-/// scheduled transfer it took (`HKCSE`), or
+/// scheduled transfer or standing order it took (`HKCSE`, `HKCDE`), or
 /// a change (`HKCSA`) or delete (`HKCSL`) of a listed order it carried
 /// out. Later listings show the orders with these applied.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Payment {
     /// The order segment: `HKCCS`, `HKIPZ`, `HKCSE`, `HKCSA`, `HKCSL`,
-    /// `HKCDN` or `HKCDL`.
+    /// `HKCDE`, `HKCDN` or `HKCDL`.
     pub order: &'static str,
     /// Segment version of the order.
     pub version: u16,
@@ -869,7 +869,7 @@ pub struct Payment {
     pub instant: bool,
     /// HKIPZ converted to a standard transfer (3270).
     pub converted: bool,
-    /// "Auftragsidentifikation" the bank gave an HKIPZ or HKCSE; for HKCSA, HKCSL,
+    /// "Auftragsidentifikation" the bank gave an HKIPZ, HKCSE or HKCDE; for HKCSA, HKCSL,
     /// HKCDN and HKCDL the listed order's.
     pub order_id: Option<String>,
     /// HKCSA: the order ID the bank gave the changed order, when it gives
@@ -879,7 +879,7 @@ pub struct Payment {
     pub purpose: String,
     /// HKCSE, HKCSA: the execution date (`ReqdExctnDt`).
     pub execution_date: Option<Date>,
-    /// HKCDN: the "Dauerauftragdetails" sent.
+    /// HKCDE, HKCDN: the "Dauerauftragdetails" sent.
     pub details: Option<SentDetails>,
     /// The VOP-ID the order was released with, if the check ran.
     pub vop_id: Option<Vec<u8>>,
