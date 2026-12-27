@@ -6,7 +6,7 @@ What changed for users of the library, newest first. New entries go under `Unrel
 
 ### Fixed
 
-- camt statements that declare a charset other than UTF-8 (seen: ISO-8859-1) are read in that charset. Before, the first umlaut failed the whole statement with `CAMT parse error: bad text`. Nothing to do.
+- camt statements in ISO-8859-1 (seen live), ISO-8859-15 or Windows-1252 are read in the charset they declare. Before, the first umlaut failed the whole statement with `CAMT parse error: bad text`. A statement that is valid UTF-8 is read as UTF-8 whatever it declares; any other charset is a `FinTSError::Camt` that names it. Nothing to do.
 
 ## 0.4.0 — 2026-12-27
 

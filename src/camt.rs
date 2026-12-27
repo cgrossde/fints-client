@@ -38,7 +38,7 @@
 use std::borrow::Cow;
 use std::str::FromStr;
 
-use encoding_rs::{Encoding, UTF_8};
+use encoding_rs::{Encoding, ISO_8859_15, UTF_8, WINDOWS_1252};
 use jiff::civil::Date;
 use quick_xml::Reader;
 use quick_xml::events::{BytesStart, Event};
@@ -48,11 +48,19 @@ use crate::banks::BookingIdSource;
 use crate::error::{FinTSError, Result};
 use crate::types::{Bic, Currency, Iban, Transaction, TransactionStatus};
 
-/// The document as UTF-8. A bank may declare another charset in the XML
-/// declaration (seen: ISO-8859-1), but the XML reader only takes UTF-8. A
-/// document that declares no known, ASCII-compatible charset is returned
-/// unchanged.
-fn to_utf8(xml: &[u8]) -> Cow<'_, [u8]> {
+/// The document as UTF-8, the only charset the XML reader takes.
+///
+/// Bytes that are valid UTF-8 are returned unchanged whatever the XML
+/// declaration says: a wrong label must not garble names. Other bytes are
+/// read in the declared charset if it is one of ISO-8859-1 (seen live),
+/// ISO-8859-15 and Windows-1252. Any other declared charset is an error, as
+/// guessing would garble text silently. Without a declared charset, or with
+/// UTF-8, the document is returned unchanged and the reader reports the bad
+/// bytes.
+fn to_utf8(xml: &[u8]) -> Result<Cow<'_, [u8]>> {
+    if std::str::from_utf8(xml).is_ok() {
+        return Ok(Cow::Borrowed(xml));
+    }
     let declared = xml
         .strip_prefix(b"<?xml")
         .and_then(|rest| rest.split(|&b| b == b'>').next())
@@ -61,16 +69,22 @@ fn to_utf8(xml: &[u8]) -> Cow<'_, [u8]> {
             declaration[at + 8..]
                 .split(|&b| b == b'"' || b == b'\'')
                 .nth(1)
-        })
-        .and_then(Encoding::for_label);
-    match declared {
-        Some(charset) if charset != UTF_8 && charset.is_ascii_compatible() => {
-            match charset.decode_without_bom_handling(xml).0 {
-                Cow::Borrowed(text) => Cow::Borrowed(text.as_bytes()),
-                Cow::Owned(text) => Cow::Owned(text.into_bytes()),
-            }
-        }
-        _ => Cow::Borrowed(xml),
+        });
+    let Some(label) = declared else {
+        return Ok(Cow::Borrowed(xml));
+    };
+    match Encoding::for_label(label) {
+        Some(charset) if charset == UTF_8 => Ok(Cow::Borrowed(xml)),
+        // `for_label` maps ISO-8859-1 to its superset Windows-1252. Both
+        // charsets are single-byte: no byte above 0x7F becomes markup.
+        Some(charset) if charset == WINDOWS_1252 || charset == ISO_8859_15 => charset
+            .decode_without_bom_handling_and_without_replacement(xml)
+            .map(|text| Cow::Owned(text.into_owned().into_bytes()))
+            .ok_or_else(|| camt_err(format!("text is not valid {}", charset.name()))),
+        _ => Err(camt_err(format!(
+            "unsupported charset \"{}\"",
+            label[..label.len().min(40)].escape_ascii()
+        ))),
     }
 }
 
@@ -82,6 +96,9 @@ fn to_utf8(xml: &[u8]) -> Cow<'_, [u8]> {
 /// that know a document holds pending entries (HICAZ's second data element)
 /// may override it.
 ///
+/// Text is UTF-8, or the declared ISO-8859-1, ISO-8859-15 or Windows-1252;
+/// a document in another charset is an error.
+///
 /// `booking_id` is the bank profile's rule for
 /// [`Transaction::booking_id`]: with
 /// [`BookingIdSource::CamtEntryAcctSvcrRef`] an entry with `<Sts>BOOK` gets
@@ -90,7 +107,7 @@ fn to_utf8(xml: &[u8]) -> Cow<'_, [u8]> {
 /// A reference that occurs on more than one entry of the document is
 /// dropped from all of them.
 pub fn parse_camt052(xml: &[u8], booking_id: BookingIdSource) -> Result<Vec<Transaction>> {
-    let xml = to_utf8(xml);
+    let xml = to_utf8(xml)?;
     let mut reader = Reader::from_reader(xml.as_ref());
 
     let mut buf = Vec::new();
@@ -774,6 +791,38 @@ mod tests {
             assert!(std::str::from_utf8(&bytes).is_err());
             let parsed = parse_camt052(&bytes, BookingIdSource::None).unwrap();
             assert_eq!(parsed[1].applicant_name.as_deref(), Some(name));
+        }
+    }
+
+    #[test]
+    fn utf8_document_with_a_wrong_label_is_read_as_utf8() {
+        for charset in ["ISO-8859-1", "ISO-8859-15", "windows-1252", "GBK", "none"] {
+            let xml = REPORT
+                .replace("UTF-8", charset)
+                .replace("Musterfirma AG", "J\u{f6}rg M\u{fc}ller");
+            let parsed = parse_camt052(xml.as_bytes(), BookingIdSource::None).unwrap();
+            assert_eq!(
+                parsed[1].applicant_name.as_deref(),
+                Some("J\u{f6}rg M\u{fc}ller"),
+                "{charset}"
+            );
+        }
+    }
+
+    #[test]
+    fn undecodable_document_is_an_error() {
+        for (charset, why) in [
+            ("GBK", "unsupported charset \"GBK\""),
+            ("Shift_JIS", "unsupported charset \"Shift_JIS\""),
+            ("none", "unsupported charset \"none\""),
+            ("UTF-8", "bad text"),
+        ] {
+            let xml = REPORT
+                .replace("UTF-8", charset)
+                .replace("Musterfirma AG", "M\u{fc}ller");
+            let bytes = WINDOWS_1252.encode(&xml).0;
+            let err = parse_camt052(&bytes, BookingIdSource::None).unwrap_err();
+            assert!(err.to_string().contains(why), "{charset}: {err}");
         }
     }
 
