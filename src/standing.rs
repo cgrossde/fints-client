@@ -960,9 +960,11 @@ pub enum OrderStatus {
 /// The value of a create job.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OrderCreated {
-    /// HICSE "Auftragsidentifikation"; `None` when the bank did not name
-    /// it. List the orders to get it: `end_to_end_id` finds the order when
-    /// the bank lists that.
+    /// HICSE or HICDE "Auftragsidentifikation"; `None` when the bank did
+    /// not name it. The listing may have a different one (DKB), so find the
+    /// order there by `end_to_end_id` and delete it with the listed ID. A
+    /// new order may be missing from listings for a while (DKB: about a
+    /// minute), and its dates may be listed changed.
     pub order_id: Option<String>,
     /// `EndToEndId` as sent (generated when the transfer gave none).
     pub end_to_end_id: String,

@@ -205,7 +205,7 @@ Messages C.10.2.2.2 and C.10.2.3.2 allow a change by deleting the order and subm
 
 ### 4.6 Creating (HKCSE 1, HKCDE 1)
 
-`jobs::create_scheduled_transfer(dialog, &NewScheduledTransfer)` and `jobs::create_standing_order(dialog, &NewStandingOrder)`, both `-> Result<Step<OrderCreated>>`. Neither is tried at a bank yet.
+`jobs::create_scheduled_transfer(dialog, &NewScheduledTransfer)` and `jobs::create_standing_order(dialog, &NewStandingOrder)`, both `-> Result<Step<OrderCreated>>`. Both ran at DKB on 2026-12-27 ([banks/dkb.md](banks/dkb.md)).
 
 ```rust
 pub struct NewScheduledTransfer { pub transfer: Transfer, pub execution_date: Date }
@@ -220,7 +220,7 @@ impl NewStandingOrder {
 }
 pub struct OrderCreated {
     pub order_id: Option<String>,        // HICSE / HICDE "Auftragsidentifikation", optional in the spec
-    pub end_to_end_id: String,           // as sent: finds the order in a listing when order_id is None
+    pub end_to_end_id: String,           // as sent: finds the order in a listing
     pub status: OrderStatus,
     pub payee_check: Option<VopResult>,
 }
@@ -296,12 +296,12 @@ Runs 3 to 5 are at DKB: comdirect refuses the listing on its clearing account (9
 
 Runs 3 to 5 ran on 2026-12-01: all four orders went through, and the results are in section 11 and [banks/dkb.md](banks/dkb.md). Run 3's trace was overwritten by run 4's: a run then wrote one fixed name per bank. Its summary was recorded, and runs now name their trace with the time.
 
-**Creating** (built, not yet run). `--standing-orders --create` logs in, asks for one account, lists its orders, asks for the kind, payee (name, IBAN, optional BIC), amount (default 1.00, above it only with `FINTS_ALLOW_AMOUNT`), purpose (default "Test") and dates (proposed 14 days ahead, within the bank's lead time; a standing order monthly unless another offered interval is picked, never on the 31st, last execution optional), shows the order and sends it only after `[y/N]`. One run creates exactly one order. It then lists the account again at once in the same dialog, and again each time Enter is pressed (`q` finishes); a failed listing ends the loop and names the plain listing command, with no reconnect. The facts block gives, without personal data: kind, days ahead, interval, whether a last date is set, status, codes, whether an order ID came back, payee check outcome, whether a TAN was needed, and per listing the seconds since creating, whether the order was found (by order ID, else end-to-end ID), whether amount, purpose, date and schedule are as sent and whether the listed order ID is the one returned. The trace is `<bank>-<BLZ>-<time>.standing-create.trace.json`, not replayed. `--dry-run --standing-orders --create` rehearses it. **The order is real and is executed on its date unless deleted**; the run ends with the delete command, also when the outcome is unknown.
+**Creating.** `--standing-orders --create` logs in, asks for one account, lists its orders, asks for the kind, payee (name, IBAN, optional BIC), amount (default 1.00, above it only with `FINTS_ALLOW_AMOUNT`), purpose (default "Test") and dates (proposed 14 days ahead, within the bank's lead time; a standing order monthly unless another offered interval is picked, never on the 31st, last execution optional), shows the order and sends it only after `[y/N]`. One run creates exactly one order. It then lists the account again at once in the same dialog, and again each time Enter is pressed (`q` finishes); a failed listing ends the loop and names the plain listing command, with no reconnect. The facts block gives, without personal data: kind, days ahead, interval, whether a last date is set, status, codes, whether an order ID came back, payee check outcome, whether a TAN was needed, and per listing the seconds since creating, whether the order was found (by order ID, else end-to-end ID), whether amount, purpose, date and schedule are as sent and whether the listed order ID is the one returned. The trace is `<bank>-<BLZ>-<time>.standing-create.trace.json`, not replayed. `--dry-run --standing-orders --create` rehearses it. **The order is real and is executed on its date unless deleted**; the run ends with the delete command, also when the outcome is unknown.
 
-Runs 6 and 7 are at DKB, each command its own run, in this order. The payee is your own account at another bank.
+Runs 6 and 7 ran on 2026-12-27: both orders were created, listed after about a minute and deleted the same day; the results are in section 11 and [banks/dkb.md](banks/dkb.md). They are at DKB, each command its own run, in this order. The payee is your own account at another bank.
 
 6. **Scheduled transfer:** `scripts/try-bank.sh 12030000 --standing-orders --create` (choose "scheduled transfer"). Keep listing until the order shows. Then `scripts/try-bank.sh 12030000 --standing-orders --delete` and pick that `T` order.
-7. **Standing order:** `scripts/try-bank.sh 12030000 --standing-orders --create` (choose "standing order", monthly, no last date). Then `scripts/try-bank.sh 12030000 --standing-orders --delete` and pick that `S` order.
+7. **Standing order:** `scripts/try-bank.sh 12030000 --standing-orders --create` (choose "standing order"; the run used every two months with a last date). Then `scripts/try-bank.sh 12030000 --standing-orders --delete` and pick that `S` order.
 
 A bank may refuse to delete an order made the same day (9210, "erst am Folgetag"): then run the delete the next day, well before the order's date.
 
@@ -360,4 +360,4 @@ Still open (steps 6 to 8):
 14. Whether a delete answered 0010 ("zur Löschung vorgemerkt") leaves the order in the next listing, and a second change or delete then gets 9010 "bereits zur Löschung vorgemerkt". Such a 9010 would then mean "already being deleted", not a failure (with question 8).
 15. Whether a bank lists a standing order with a structured purpose (`Strd`, an RF creditor reference). None is known; such an order is refused for change and for a delete with order data (`StructuredPurpose`). Keeping the `Strd` as listed would make it changeable.
 16. Whether a bank refuses a first date off the schedule with 9210, or applies it as a lower bound (the first execution day on or after it). The library refuses it before sending, as the spec reads; a bank that takes it as a lower bound would allow a looser check.
-17. Creating (HKCSE), nothing tried live: whether DKB and comdirect name the order ID in HICSE, whether they list the new order in the same dialog (DKB leaves out a changed one), which payee check result and TAN they answer, and whether a date on a weekend gets 3030 or 9210; for a new standing order also whether a delete on the same day is taken. Runs 6 and 7 of section 9 answer this for DKB.
+17. Creating. **Answered for DKB (2026-12-27):** HICSE names an order ID, but the listing has a different one; HKCDE got none; the listing carries the end-to-end ID for both kinds. A new order is missing from listings in the same dialog for about a minute. Payee check and TAN run as for a transfer. A weekend date is taken without 3030 or 9210: the scheduled transfer moved to the Monday, the standing order kept its first date. A delete on the same day is taken. Open: comdirect, and other banks.

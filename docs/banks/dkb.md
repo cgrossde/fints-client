@@ -76,14 +76,14 @@ Bank code 12030000, server `https://fints.dkb.de/fints`, BIC `BYLADEM1001`.
 - TAN method: decoupled (`DKB App`); the confirmation of a payment is polled with HKTAN.
 - Offline model: `profiles::dkb()` (`vpa_answer` 0010); test `dkb_close_match_confirms_then_decoupled_tan` in `tests/payments_test.rs`.
 
-## Standing orders and scheduled transfers (live 2026-11-29 listing, 2026-12-01 change and delete)
+## Standing orders and scheduled transfers (live 2026-11-29 listing, 2026-12-01 change and delete, 2026-12-27 create)
 
 - HKCDB 1 and HKCSB 1 on all four current accounts: the UPD lists both, and both are answered. Seven standing orders on two accounts and one scheduled transfer, each listing on one page: no 3040, no 3041. An account without orders gets `3010`.
 - **No TAN.** HIPINS says `J`, so HKTAN (process 4) goes with each listing, and DKB answers `3076` with no challenge. Profile: `TanRule::AsHipins`. Only the login asked for an app approval.
 - Answered in **pain.001.001.09**, as the descriptor and the document namespace, when asked for it. HISPAS also lists .03, which the client does not ask for.
 - **The first-date element holds the next execution.** Every order's "erste Ausführung" lay ahead (December 2026 to March 2027), also for orders that have run for years. `ReqdExctnDt` is present as `<Dt>` but holds no future date: 1999-01-01 or a past date (the masked trace does not tell which; **unverified**). So the next date is computed from the schedule, and for these orders it equals the first date. For a scheduled transfer, `ReqdExctnDt` is its execution date.
 - No changeable, suspendable or deletable flags (HICDB 1 elements 7 to 9 empty). The bank's rules come from HICDNS/HICDLS only. Order IDs are UUIDs (36 characters).
-- A scheduled transfer made in web banking for the run is listed. The listed standing orders already existed; where they were made is not known. A standing order made in web banking or the app, and app-made orders of either kind, are **unverified**.
+- A scheduled transfer made in web banking for the run is listed. The listed standing orders already existed; where they were made is not known. Orders made through FinTS are listed too (below). Orders made in the banking app are **unverified**.
 - The scheduled transfer made for the listing run was deleted in web banking afterwards.
 
 Change and delete (live 2026-12-01, one 1.00 EUR standing order and one scheduled transfer made in web banking the day before, on one current account):
@@ -95,3 +95,11 @@ Change and delete (live 2026-12-01, one 1.00 EUR standing order and one schedule
 - No 9010 or 9210 was seen. Orders without changeable or deletable flags could be changed and deleted.
 - Offline model: `profiles::dkb()` (`payee_check_skipped_when_unchanged`, HKCDL and HKCSL `TanRule::Exempt`). Tests: `dkb_changes_a_scheduled_transfer_with_payee_check_and_tan`, `dkb_changes_a_standing_order_amount` and `delete_scheduled_transfer_without_and_with_order_data` in `tests/standing_orders_test.rs`.
 - **Unverified:** a change of the payee, the schedule or the dates; a change inside the lead time; an order whose next execution is today or past (open question 11); app-made orders.
+
+Create (live 2026-12-27, one scheduled transfer and one standing order on one current account, each deleted the same day):
+
+- **Flow as for a transfer:** payee check (match), app approval, then `0010`: `OrderStatus::Accepted`. For the standing order HKVPP got `3090` and `0025`, HKTAN `3945`; the order went again with HKVPA (`0010`) and HKTAN got `3955`.
+- **A new order takes about a minute to be listed.** Listings in the same dialog did not have it at 0 to 47 s (scheduled transfer) and 0 to 32 s (standing order); the next ones, at 56 s and 57 s, did. One run each, so not an upper bound.
+- **Only the end-to-end ID finds a new order.** Both kinds are listed with the `EndToEndId` as sent. HICSE names an order ID, but the listing has a different one; HKCDE got no order ID. So a delete needs the ID from the listing, not the one from creating.
+- **Dates may come back changed.** The scheduled transfer was sent for a Sunday and listed for the Monday after. The standing order's first date, also a Sunday, was listed as sent. Its last date was listed as the last execution on or before the date sent: every two months on the 10th, 2027-09-03 sent, 2027-07-10 listed.
+- **Delete on the same day works:** HKCSL and HKCDL got `0020` and HKTAN `3076`, no TAN, and the order was gone from the next listing.
