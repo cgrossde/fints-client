@@ -4,12 +4,16 @@ What changed for users of the library, newest first. New entries go under `Unrel
 
 ## Unreleased
 
+## 0.4.0 — 2026-12-27
+
 ### Added
 
 - Creating a scheduled transfer: `jobs::create_scheduled_transfer` (HKCSE) takes a `NewScheduledTransfer` (a `Transfer` and an `execution_date`) and returns `OrderCreated`: the order ID when the bank names it, the end-to-end ID as sent, `OrderStatus` and the payee check result. It runs like a transfer (payee check where the bank requires it, TAN, never resent, `PaymentOutcomeUnknown` when the outcome is unclear). `NewScheduledTransfer::check` refuses, before anything is sent, a date outside the bank's lead time, a bank that does not offer the job, `Instant::Require`, and whatever `Transfer::check` refuses. Tried at DKB.
 - Creating a standing order: `jobs::create_standing_order` (HKCDE) takes a `NewStandingOrder` (a `Transfer` and a `Schedule`, with or without a last date) and runs and ends as the job above. `NewStandingOrder::check` refuses, before anything is sent, a bank that does not offer the job, an interval or execution day outside the bank's lists or not fitting the unit, a first date outside the lead time or off the schedule, a last date before the first, `Instant::Require`, and whatever `Transfer::check` refuses. Tried at DKB.
 - `StandingOrderRules::create` (`StandingOrderCreateRules`, HICDES): lead time, intervals and execution days for a new standing order; `None` when the bank does not offer it. `JobKind::CreateStandingOrder` reports support, UPD and TAN per account.
 - `ScheduledTransferRules::create`: the bank's lead time in days (HICSES) for a new scheduled transfer, to limit a date picker; `None` when the bank does not offer it. `JobKind::CreateScheduledTransfer` reports support, UPD and TAN per account.
+- `scripts/try-bank.sh <BLZ> --standing-orders --create` creates one real scheduled transfer or standing order, step by step, and lists the account until the bank shows it. Delete the order afterwards with `--delete`.
+- `OrderCreated::end_to_end_id` is how to find a new order in a listing: at DKB the listed order ID differs from the one returned (or none is returned), and the order shows after about a minute, with dates the bank may have moved.
 - A trace (feature `trace`) masks HKCSE, HICSE, HKCDE and HICDE and names the account of the exchange.
 
 ### Changed
