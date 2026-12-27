@@ -1,13 +1,13 @@
 //! Lists the standing orders and scheduled transfers at a real bank, or
-//! changes or deletes one of them, and records the dialog as a masked
+//! creates, changes or deletes one of them, and records the dialog as a masked
 //! trace. A human runs this, through `scripts/try-bank.sh <BLZ>
-//! --standing-orders [--change | --delete]`; it contacts the bank. Without
-//! `change` or `delete` it only reads.
+//! --standing-orders [--create | --change | --delete]`; it contacts the
+//! bank. Without `create`, `change` or `delete` it only reads.
 //!
 //! ```text
 //! FINTS_BLZ=12030000 FINTS_USER=... FINTS_PIN=... FINTS_PRODUCT_ID=... \
 //!   cargo run --features trace --example standing_orders -- \
-//!   testbank/fixtures/replay/local/dkb-12030000.standing.trace.json [change|delete]
+//!   testbank/fixtures/replay/local/dkb-12030000.standing.trace.json [create|change|delete]
 //! ```
 //!
 //! `FINTS_URL` overrides the bank's URL (e.g. the local `fints-testbank`).
@@ -25,6 +25,8 @@
 //! The orders are printed (payee, IBAN, amount, schedule, next date and
 //! whether it was computed), then a block of facts without personal data
 //! for the report.
+//!
+//! With `create` the run creates one REAL order; see `common/create.rs`.
 //!
 //! With `change` or `delete` the run logs in, asks for one account and
 //! lists its orders in the same dialog, asks for one order by number
@@ -75,6 +77,8 @@ use common::{recorder, review_unknown};
 #[path = "common/drive.rs"]
 mod drive;
 use drive::{ask, contains_value, drive};
+#[path = "common/create.rs"]
+mod create;
 
 /// Largest amount of a change without `FINTS_ALLOW_AMOUNT`.
 const CAP: Decimal = Decimal::from_parts(200, 0, 0, false, 2);
@@ -213,6 +217,8 @@ fn upd_says(a: Allowance) -> &'static str {
 struct Seen {
     secrets: Vec<(&'static str, String)>,
     facts: Vec<String>,
+    /// The order `create` sent, unless the bank definitely refused it.
+    pending: Option<create::Pending>,
 }
 
 impl Seen {
@@ -220,8 +226,12 @@ impl Seen {
         self.secrets.extend([
             ("payee name", name.to_string()),
             ("payee IBAN", iban.to_string()),
-            ("purpose", purpose.to_string()),
         ]);
+        // The default of a new order is no personal data, and short enough
+        // to be found in a bank's own text.
+        if purpose != create::DEFAULT_PURPOSE {
+            self.secrets.push(("purpose", purpose.to_string()));
+        }
     }
 }
 
@@ -413,10 +423,11 @@ async fn main() -> Res<()> {
     let user = env("FINTS_USER")?;
     let pin = env("FINTS_PIN")?;
     let product = env("FINTS_PRODUCT_ID")?;
-    let usage = "usage: standing_orders <out.trace.json> [change|delete]";
+    let usage = "usage: standing_orders <out.trace.json> [create|change|delete]";
     let out = std::env::args().nth(1).ok_or(usage)?;
     let mode = match std::env::args().nth(2).as_deref() {
         None => None,
+        Some("create") => Some(Mode::Create),
         Some("change") => Some(Mode::Change),
         Some("delete") => Some(Mode::Delete),
         Some(_) => return Err(usage.into()),
@@ -509,6 +520,7 @@ async fn main() -> Res<()> {
 
     let what = match mode {
         None => "listings only".to_string(),
+        Some(Mode::Create) => "one new order".to_string(),
         Some(Mode::Change) => "one change of a listed order".to_string(),
         Some(Mode::Delete) => "one delete of a listed order".to_string(),
     };
@@ -517,9 +529,29 @@ async fn main() -> Res<()> {
          Masked by the library, anonymised by Trace::from_exchanges; reviewed by hand.",
         trace.exchanges.len()
     );
+    let pending = seen.pending.take();
+    let written = write_trace(
+        &out,
+        &trace,
+        vec![("user ID", user), ("PIN", pin), ("product ID", product)],
+        seen.secrets,
+    );
+    // Last on the terminal, whatever went wrong before.
+    if let Some(pending) = pending {
+        pending.warn(&blz);
+    }
+    written
+}
+
+/// Writes the trace, unless it still holds one of the values.
+fn write_trace(
+    out: &str,
+    trace: &fints_client::trace::Trace,
+    mut secrets: Vec<(&'static str, String)>,
+    seen: Vec<(&'static str, String)>,
+) -> Res<()> {
     let text = trace.to_json();
-    let mut secrets = vec![("user ID", user), ("PIN", pin), ("product ID", product)];
-    secrets.extend(seen.secrets);
+    secrets.extend(seen);
     let leaks: Vec<&str> = secrets
         .iter()
         .filter(|(_, v)| v.len() >= 4 && contains_value(&text, v))
@@ -535,16 +567,17 @@ async fn main() -> Res<()> {
         )
         .into());
     }
-    std::fs::write(&out, text)?;
+    std::fs::write(out, text)?;
     println!("{} exchanges written to {out}", trace.exchanges.len());
     Ok(())
 }
 
-// ── change and delete ────────────────────────────────────────────────────
+// ── create, change and delete ────────────────────────────────────────────────────
 
 /// What the run does with the order it is given.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Mode {
+    Create,
     Change,
     Delete,
 }
@@ -553,6 +586,7 @@ enum Mode {
 struct Orders {
     standing: Vec<StandingOrder>,
     scheduled: Vec<ScheduledTransfer>,
+    unreadable: usize,
 }
 
 /// One listed order, picked by number.
@@ -569,9 +603,16 @@ fn offered(caps: &Capabilities, info: &AccountInfo, job: JobKind) -> bool {
         .is_some_and(|j| matches!(j.support, Support::Available { .. }))
 }
 
-/// The jobs of a mode: (listing, change or delete) per kind of order.
+/// The jobs of a mode: (listing, create, change or delete) per kind of order.
 fn jobs_of(mode: Mode) -> [(JobKind, JobKind); 2] {
     match mode {
+        Mode::Create => [
+            (JobKind::StandingOrders, JobKind::CreateStandingOrder),
+            (
+                JobKind::ScheduledTransfers,
+                JobKind::CreateScheduledTransfer,
+            ),
+        ],
         Mode::Change => [
             (JobKind::StandingOrders, JobKind::ChangeStandingOrder),
             (
@@ -637,8 +678,14 @@ async fn edit_flow(
 
     let before = list_orders(dialog, &account, kinds, seen).await?;
     print_orders(&before);
+    if mode == Mode::Create {
+        let owner = info.owner.first().map(String::as_str);
+        let account = (&account, alias.as_str(), owner);
+        return create::create(dialog, &caps, account, &before, kinds, today, seen).await;
+    }
     let picked = pick_order(&before)?;
     match (mode, picked) {
+        (Mode::Create, _) => unreachable!("handled above"),
         (Mode::Change, Picked::Standing(o)) => {
             change_standing(dialog, &caps, &account, &alias, o, kinds, today, seen).await
         }
@@ -684,16 +731,23 @@ async fn list_orders(
     let mut orders = Orders {
         standing: Vec::new(),
         scheduled: Vec::new(),
+        unreadable: 0,
     };
     if standing {
         let step = jobs::standing_orders(dialog, account).await?;
         let done = drive(dialog, step, &mut seen.secrets).await?;
-        orders.standing = done.map(|d| d.value.orders).unwrap_or_default();
+        if let Some(done) = done {
+            orders.unreadable += done.value.unreadable.len();
+            orders.standing = done.value.orders;
+        }
     }
     if scheduled {
         let step = jobs::scheduled_transfers(dialog, account).await?;
         let done = drive(dialog, step, &mut seen.secrets).await?;
-        orders.scheduled = done.map(|d| d.value.orders).unwrap_or_default();
+        if let Some(done) = done {
+            orders.unreadable += done.value.unreadable.len();
+            orders.scheduled = done.value.orders;
+        }
     }
     let listed = orders
         .standing
@@ -750,6 +804,12 @@ fn print_orders(orders: &Orders) {
     if orders.standing.is_empty() && orders.scheduled.is_empty() {
         println!("  (no orders)");
     }
+    if orders.unreadable > 0 {
+        println!(
+            "  and {} order(s) that could not be read",
+            orders.unreadable
+        );
+    }
 }
 
 fn pick_order(orders: &Orders) -> Res<Picked> {
@@ -780,9 +840,9 @@ fn pick_order(orders: &Orders) -> Res<Picked> {
     picked.ok_or_else(|| "cancelled: not an order of the list".into())
 }
 
-/// The new amount: Enter keeps `listed`; above [`CAP`] only with
+/// An amount: Enter keeps `listed`; above `cap` only with
 /// `FINTS_ALLOW_AMOUNT`.
-fn ask_amount(listed: Decimal) -> Res<Decimal> {
+fn ask_amount(listed: Decimal, cap: Decimal) -> Res<Decimal> {
     let answer = ask(&format!("Amount [{listed}]: "));
     if answer.is_empty() {
         return Ok(listed);
@@ -792,9 +852,9 @@ fn ask_amount(listed: Decimal) -> Res<Decimal> {
         .parse()
         .map_err(|_| format!("stopped: {answer:?} is not an amount"))?;
     let allowed = std::env::var("FINTS_ALLOW_AMOUNT").is_ok_and(|v| !v.trim().is_empty());
-    if amount > CAP && !allowed {
+    if amount > cap && !allowed {
         return Err(format!(
-            "stopped: {amount} is above {CAP}; set FINTS_ALLOW_AMOUNT to allow it"
+            "stopped: {amount} is above {cap}; set FINTS_ALLOW_AMOUNT to allow it"
         )
         .into());
     }
@@ -917,7 +977,7 @@ async fn change_standing(
     }
     let mut edit = order.edit();
     if fields.amount {
-        edit.payment.amount = ask_amount(edit.payment.amount)?;
+        edit.payment.amount = ask_amount(edit.payment.amount, CAP)?;
     }
     if fields.purpose {
         edit.payment.purpose = ask_text("Purpose", &edit.payment.purpose);
@@ -1016,7 +1076,7 @@ async fn change_scheduled(
         return Err("cancelled: the bank does not let this transfer change".into());
     }
     let mut edit = order.edit();
-    edit.payment.amount = ask_amount(edit.payment.amount)?;
+    edit.payment.amount = ask_amount(edit.payment.amount, CAP)?;
     edit.payment.purpose = ask_text("Purpose", &edit.payment.purpose);
     edit.execution_date = ask_date("Execution date", edit.execution_date)?;
     let p = &order.payment;

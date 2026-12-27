@@ -8,7 +8,7 @@ fints-client follows the FinTS specification and each bank's own parameter data,
 scripts/try-bank.sh --dry-run
 ```
 
-This starts the synthetic test bank on 127.0.0.1, records a dialog with it and prints the summary table. No bank is contacted. `scripts/try-bank.sh --dry-run --standing-orders` does the same for the listing of section 5, against the test bank's DKB profile; with `--change` or `--delete` added it rehearses a change or delete there, asking on the terminal.
+This starts the synthetic test bank on 127.0.0.1, records a dialog with it and prints the summary table. No bank is contacted. `scripts/try-bank.sh --dry-run --standing-orders` does the same for the listing of section 5, against the test bank's DKB profile; with `--create`, `--change` or `--delete` added it rehearses a new order, a change or a delete there, asking on the terminal.
 
 ## 2. Run it at your bank
 
@@ -73,6 +73,14 @@ scripts/try-bank.sh 37050198 --standing-orders
 This logs in and lists the standing orders (HKCDB) and scheduled transfers (HKCSB) of your accounts, using `examples/standing_orders.rs`. It sends, changes and deletes no order. It lists every account with an IBAN, other than a depot, that the bank's parameter data offers a listing for, even where the account's UPD does not list one. With more than one such account it asks which to list: a bank that wants a TAN per listing asks for two per account.
 
 The orders are printed on the terminal: payee, IBAN, amount, schedule, the next execution date and whether fints-client computed it. A block "Facts for the report" follows, and it holds no name, IBAN, amount or purpose. It gives, per account, what the UPD says, how many orders came and the bank's codes. Per order it gives what the bank's `ReqdExctnDt` held, as far as the next date shows: the first date, the next date, or a placeholder or past date that made fints-client compute the date. Send that block with the summary table. The trace goes to `testbank/fixtures/replay/local/<bank>-<BLZ>.standing.trace.json`. The replay test replays it with the same listing run, for the accounts the recording listed. Before writing, the example searches the trace for your credentials, account identifiers and every listed payee name, IBAN and purpose, as `--transfer` does.
+
+### Creating one order
+
+```sh
+scripts/try-bank.sh 37050198 --standing-orders --create
+```
+
+**This creates a real order: its money moves on its date unless you delete it.** The run logs in, asks for one account, lists its orders, and asks for the kind (scheduled transfer or standing order), the payee (your own account at another bank), amount (default 1.00; more needs `FINTS_ALLOW_AMOUNT`), purpose and dates, proposed two weeks ahead. It shows the order, sends it only after `[y/N]`, and lists the account again at once and each time you press Enter (`q` finishes), to see when the bank shows the new order. It ends with the command that deletes it. The facts block holds no name, IBAN, amount or purpose. The trace goes to `<bank>-<BLZ>-<time>.standing-create.trace.json` and is not replayed.
 
 ### Changing or deleting one order
 

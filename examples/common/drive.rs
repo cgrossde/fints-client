@@ -5,6 +5,7 @@
 //! hold.
 
 use std::io::{BufRead as _, Write as _};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use fints_client::jobs::{
     Cancelled, Completed, Dialog, JobValue, PayeeOutcome, Step, TanKind, VopResult,
@@ -102,6 +103,10 @@ pub fn registered_names(result: &VopResult, into: &mut Vec<(&'static str, String
     }
 }
 
+/// Set by [`drive`] when the bank asked for a TAN; a caller that reports
+/// it clears it before the job.
+pub static TAN_ASKED: AtomicBool = AtomicBool::new(false);
+
 /// Answers every step until the job is done: typed TAN, app approval, payee
 /// check confirmation and polling. The library never sleeps or asks; this
 /// is the loop a caller writes.
@@ -161,6 +166,7 @@ pub async fn drive<T: JobValue>(
                 }
             }
             Step::NeedTan(challenge, resume) => {
+                TAN_ASKED.store(true, Ordering::Relaxed);
                 // Once per challenge, not again on every app poll.
                 let repeat = challenge.rejected.is_some()
                     || matches!(challenge.kind, TanKind::Decoupled { polls_done, .. } if polls_done > 0);
