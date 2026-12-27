@@ -584,6 +584,8 @@ impl Policy {
             // descriptor, flags, outcome codes and waits are kept. The pain
             // messages (binary) are starred, or shaped in a trace.
             "HKCCS" | "HKIPZ" if version <= 2 => at(&[(1, KTI)]),
+            "HKCSE" if version == 1 => at(&[(1, KTI)]),
+            "HICSE" if version == 1 => at(&[(1, ORDER)]),
             "HKIPS" if version == 1 => at(&[(1, KTI), (3, ORDER)]),
             "HIIPS" if version == 1 => at(&[(1, KTI), (4, ORDER)]),
             "HIIPZ" if version <= 2 => at(&[(1, ORDER)]),

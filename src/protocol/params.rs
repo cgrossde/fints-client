@@ -305,6 +305,8 @@ pub enum JobDetail {
     StandingOrderDelete(StandingOrderDeleteParams),
     /// HICSBS 1.
     ScheduledList(OrderListParams),
+    /// HICSES 1: the window for a new transfer's execution date.
+    ScheduledCreate(LeadDays),
     /// HICSAS 1: the window for a changed execution date.
     ScheduledChange(LeadDays),
     /// HICSLS 1.
@@ -806,6 +808,10 @@ impl Bpd {
                 });
                 job_version(head!(s), detail)
             }
+            T::HiCses1(s) => {
+                let detail = D::ScheduledCreate(standing::scheduled_create(&s.parameters));
+                job_version(head!(s), detail)
+            }
             T::HiCsas1(s) => {
                 let detail = D::ScheduledChange(standing::scheduled_change(&s.parameters));
                 job_version(head!(s), detail)
@@ -899,8 +905,9 @@ impl Bpd {
     /// The pain.001 formats (schema URNs or file names) the bank accepts for
     /// `order`: the HIIPZS or HIIPSS formats of the highest version for the
     /// instant orders, else (and when the instant parameters name none) the
-    /// HISPAS formats; the HISPAS formats for [`Order::Transfer`] and the
-    /// listings ([`Order::StandingOrders`], [`Order::ScheduledTransfers`]). Empty for
+    /// HISPAS formats; the HISPAS formats for [`Order::Transfer`],
+    /// [`Order::CreateScheduledTransfer`] and the listings
+    /// ([`Order::StandingOrders`], [`Order::ScheduledTransfers`]). Empty for
     /// an order that carries no pain message, or without a readable
     /// HISPAS.
     pub fn sepa_formats(&self, order: Order) -> &[String] {
@@ -909,7 +916,10 @@ impl Bpd {
             Order::InstantStatus => self
                 .instant_status_params()
                 .map_or(&[], |p| p.formats.as_slice()),
-            Order::Transfer | Order::StandingOrders | Order::ScheduledTransfers => &[],
+            Order::Transfer
+            | Order::CreateScheduledTransfer
+            | Order::StandingOrders
+            | Order::ScheduledTransfers => &[],
             _ => return &[],
         };
         if own.is_empty() {
@@ -981,11 +991,15 @@ impl Bpd {
         })
     }
 
-    /// What the bank allows with scheduled transfers: `None` without
-    /// HICSBS.
+    /// What the bank allows with scheduled transfers: `None` when
+    /// it offers neither the listing (HICSBS) nor creating one (HICSES).
     pub fn scheduled_transfer_rules(&self) -> Option<ScheduledTransferRules> {
-        self.job("HKCSB")?;
+        self.job("HKCSB").or_else(|| self.job("HKCSE"))?;
         Some(ScheduledTransferRules {
+            create: self.detail("HKCSE", |d| match d {
+                JobDetail::ScheduledCreate(l) => Some(*l),
+                _ => None,
+            }),
             change: self.detail("HKCSA", |d| match d {
                 JobDetail::ScheduledChange(l) => Some(*l),
                 _ => None,
@@ -1893,6 +1907,7 @@ mod tests {
             Some(LeadDays { min: 1, max: 30 })
         );
         let s = dkb.scheduled_transfer_rules().unwrap();
+        assert_eq!(s.create, Some(LeadDays { min: 1, max: 360 }));
         assert_eq!(s.change, Some(LeadDays { min: 1, max: 360 }));
         assert!(s.delete);
         assert!(matches!(
@@ -1919,6 +1934,7 @@ mod tests {
             ]
         );
         let s = comdirect.scheduled_transfer_rules().unwrap();
+        assert_eq!(s.create, Some(LeadDays { min: 1, max: 365 }));
         assert_eq!(s.change, Some(LeadDays { min: 1, max: 365 }));
         assert!(matches!(
             comdirect.job("HKCSL").unwrap().versions[&1].detail,
@@ -2128,6 +2144,7 @@ mod tests {
         let ipz = format!("HIIPZS:3:1:4+1+1+0+:{URN_09_WIRE}'");
         let b = bpd(&[HISPAS, &ipz, "HICCSS:4:1:4+1+1+0'"]);
         assert_eq!(b.sepa_formats(Order::Transfer), [URN_03]);
+        assert_eq!(b.sepa_formats(Order::CreateScheduledTransfer), [URN_03]);
         assert_eq!(b.sepa_formats(Order::InstantTransfer), [URN_09]);
         // HIIPSS names no format here: HISPAS applies.
         let b = bpd(&[HISPAS, &ipz, "HIIPSS:5:1:4+1+1+0+5'"]);

@@ -4,6 +4,18 @@ What changed for users of the library, newest first. New entries go under `Unrel
 
 ## Unreleased
 
+### Added
+
+- Creating a scheduled transfer: `jobs::create_scheduled_transfer` (HKCSE) takes a `NewScheduledTransfer` (a `Transfer` and an `execution_date`) and returns `OrderCreated`: the order ID when the bank names it, the end-to-end ID as sent, `OrderStatus` and the payee check result. It runs like a transfer (payee check where the bank requires it, TAN, never resent, `PaymentOutcomeUnknown` when the outcome is unclear). `NewScheduledTransfer::check` refuses, before anything is sent, a date outside the bank's lead time, a bank that does not offer the job, `Instant::Require`, and whatever `Transfer::check` refuses. Not tried at a bank yet.
+- `ScheduledTransferRules::create`: the bank's lead time in days (HICSES) for a new scheduled transfer, to limit a date picker; `None` when the bank does not offer it. `JobKind::CreateScheduledTransfer` reports support, UPD and TAN per account.
+- A trace (feature `trace`) masks HKCSE and HICSE and names the account of the exchange.
+
+### Changed
+
+- `AnyResume` and `ResumeKind` gain `OrderCreate`: a `match` over them needs an arm. `JobKind::ALL` has fourteen entries. `TransferField` gains `Instant`.
+- `ScheduledTransferRules` has the new field `create`: code that builds the value must set it, and a stored one no longer loads; read it again from `Capabilities`. `Capabilities::scheduled_transfers` is now also `Some` at a bank that offers creating (HICSES) but not listing (HICSBS): ask `JobKind::ScheduledTransfers` whether it lists.
+- A paused dialog's format is now `fints-client-paused/6` (a paused job can be a new order). A `PausedDialog` stored by 0.3 no longer loads (`FinTSError::StateFormat`): let such a pause run out or finish it with 0.3 before upgrading.
+
 ## 0.3.0 — 2026-12-11
 
 ### Added

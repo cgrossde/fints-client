@@ -160,7 +160,7 @@ pub(crate) struct Pain001Input<'a> {
     /// 001.003.03).
     pub instant: bool,
     /// `ReqdExctnDt`; `None`: [`EXECUTION_DATE`] (HKCCS, HKIPZ, HKCDN).
-    /// A scheduled transfer's change (HKCSA) sends its date.
+    /// A scheduled transfer (HKCSE, HKCSA) sends its date.
     pub execution_date: Option<jiff::civil::Date>,
 }
 

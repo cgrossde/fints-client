@@ -1,8 +1,8 @@
 //! Standing orders and scheduled transfers in the test bank: the listings
 //! HKCDB 1 and HKCSB 1 (Messages C.10.2.3.4, C.10.2.2.3), answered from
 //! [`StandingModel`](crate::model::StandingModel), with touchdown paging.
-//! A scheduled transfer's changes and deletes (HKCSA, HKCSL, carried out
-//! in `payments`) are applied to the listing.
+//! New scheduled transfers (HKCSE) and the changes and deletes of listed
+//! orders, carried out in `payments`, are applied to the listing.
 
 use fints_client::codec::defs::{
     HiCdb1, HiCsb1, HkCdb1, HkCsb1, StandingOrderDetails3, SupportedPainMessages1,
@@ -30,10 +30,10 @@ pub(super) fn parameters(s: &StandingModel) -> Vec<Reply> {
 }
 
 /// A scheduled transfer as the bank holds it now: as listed, with the
-/// changes and deletes carried out since.
+/// changes and deletes carried out since; or as created since.
 #[derive(Debug, Clone)]
 pub(super) struct CurrentScheduled {
-    pub account: &'static str,
+    pub account: String,
     pub order_id: Option<String>,
     pub payee_name: String,
     pub payee_iban: String,
@@ -47,7 +47,7 @@ pub(super) struct CurrentScheduled {
 impl CurrentScheduled {
     fn of(o: &ListedScheduledTransfer) -> Self {
         Self {
-            account: o.account,
+            account: o.account.into(),
             order_id: o.order_id.map(str::to_string),
             payee_name: o.payee_name.into(),
             payee_iban: o.payee_iban.clone(),
@@ -156,7 +156,11 @@ pub(super) fn current_standing(s: &StandingModel, done: &[Payment]) -> Vec<Curre
 }
 
 /// The scheduled transfers of the model with `done` applied in order.
-pub(super) fn current_scheduled(s: &StandingModel, done: &[Payment]) -> Vec<CurrentScheduled> {
+pub(super) fn current_scheduled(
+    m: &BankModel,
+    s: &StandingModel,
+    done: &[Payment],
+) -> Vec<CurrentScheduled> {
     let mut orders: Vec<CurrentScheduled> = s.scheduled.iter().map(CurrentScheduled::of).collect();
     for d in done {
         let Some(id) = d.order_id.as_deref() else {
@@ -166,6 +170,7 @@ pub(super) fn current_scheduled(s: &StandingModel, done: &[Payment]) -> Vec<Curr
             .iter()
             .position(|o| o.order_id.as_deref() == Some(id));
         match (d.order, at) {
+            ("HKCSE", _) => orders.extend(created(m, d)),
             ("HKCSL", Some(i)) => {
                 orders.remove(i);
             }
@@ -188,8 +193,27 @@ pub(super) fn current_scheduled(s: &StandingModel, done: &[Payment]) -> Vec<Curr
     orders
 }
 
-/// HKCDB or HKCSB on account `a`; `done` holds the changes and deletes
-/// carried out so far.
+/// The scheduled transfer an HKCSE created, without flags.
+fn created(m: &BankModel, d: &Payment) -> Option<CurrentScheduled> {
+    let account = m
+        .accounts
+        .iter()
+        .find(|a| a.iban.as_ref() == Some(&d.debtor_iban))?;
+    Some(CurrentScheduled {
+        account: account.number.clone(),
+        order_id: d.order_id.clone(),
+        payee_name: d.payee_name.clone(),
+        payee_iban: d.payee_iban.clone(),
+        amount: d.amount.to_string(),
+        purpose: d.purpose.clone(),
+        date: d.execution_date?,
+        changeable: None,
+        deletable: None,
+    })
+}
+
+/// HKCDB or HKCSB on account `a`; `done` holds the new orders, changes and
+/// deletes carried out so far.
 pub(super) fn list(
     m: &BankModel,
     dialog: &mut DialogState,
@@ -228,11 +252,23 @@ pub(super) fn list(
             .filter(|o| o.account == a.number)
             .map(|o| standing_order(m, s, a, o))
             .collect(),
-        _ => current_scheduled(s, done)
-            .iter()
-            .filter(|o| o.account == a.number)
-            .map(|o| scheduled_transfer(m, s, a, o))
-            .collect(),
+        _ => {
+            // Orders created in this dialog, when the bank lists them later.
+            let hidden = |i: usize, d: &Payment| {
+                s.created_listed_later && d.order == "HKCSE" && i >= dialog.done_at_open
+            };
+            let done: Vec<Payment> = done
+                .iter()
+                .enumerate()
+                .filter(|(i, d)| !hidden(*i, d))
+                .map(|(_, d)| d.clone())
+                .collect();
+            current_scheduled(m, s, &done)
+                .iter()
+                .filter(|o| o.account == a.number)
+                .map(|o| scheduled_transfer(m, s, a, o))
+                .collect()
+        }
     };
     if replies.is_empty() {
         return Ok(Answer::code("3010", "Keine Aufträge vorhanden"));

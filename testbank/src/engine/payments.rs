@@ -13,9 +13,9 @@ use std::str::FromStr;
 
 use fints_client::codec::defs::common::{Kti1, Tsp1};
 use fints_client::codec::defs::{
-    HiCcss1, HiCdn1, HiCsa1, HiIps1, HiIpss1, HiIpz1, HiIpz2, HiIpzs1, HiIpzs2, HiVpas1, HiVpp1,
-    HiVpps1, HkCcs1, HkCdl1, HkCdn1, HkCsa1, HkCsl1, HkIps1, HkIpz1, HkIpz2, HkVpa1, HkVpp1,
-    InstantPaymentParameters1, InstantPaymentParameters2, InstantStatusParameters1,
+    HiCcss1, HiCdn1, HiCsa1, HiCse1, HiIps1, HiIpss1, HiIpz1, HiIpz2, HiIpzs1, HiIpzs2, HiVpas1,
+    HiVpp1, HiVpps1, HkCcs1, HkCdl1, HkCdn1, HkCsa1, HkCse1, HkCsl1, HkIps1, HkIpz1, HkIpz2,
+    HkVpa1, HkVpp1, InstantPaymentParameters1, InstantPaymentParameters2, InstantStatusParameters1,
     PayeeCheckParameters1, PayeeCheckResult1, StandingOrderDetails3,
 };
 use fints_client::codec::{Bin, Dat, Jn, RawSegment, Tim};
@@ -34,7 +34,7 @@ use crate::model::{
 use crate::request::Request;
 use crate::response::{Answer, Feedback, MESSAGE_WARNINGS, Reply};
 
-/// The execution date a payment order must carry (Messages C.10.2.1: the
+/// The execution date HKCCS and HKIPZ must carry (Messages C.10.2.1: the
 /// bank executes at once; the date is the fixed value 1999-01-01).
 const EXECUTION_DATE: &str = "1999-01-01";
 
@@ -44,7 +44,7 @@ const EXECUTION_DATE: &str = "1999-01-01";
 pub(super) fn is_payment(code: &str) -> bool {
     matches!(
         code,
-        "HKCCS" | "HKIPZ" | "HKCSA" | "HKCSL" | "HKCDN" | "HKCDL"
+        "HKCCS" | "HKIPZ" | "HKCSE" | "HKCSA" | "HKCSL" | "HKCDN" | "HKCDL"
     )
 }
 
@@ -248,6 +248,18 @@ fn parts(code: &str, raw: &RawSegment) -> Result<Parts, String> {
                 details: None,
             }
         }
+        ("HKCSE", 1) => {
+            let s = decode::<HkCse1>(raw)?;
+            Parts {
+                version,
+                account: s.account,
+                descriptor: s.descriptor.as_str().into(),
+                message: s.message.0,
+                convert: false,
+                order_id: None,
+                details: None,
+            }
+        }
         ("HKIPZ", 1) => {
             let s = decode::<HkIpz1>(raw)?;
             Parts {
@@ -345,6 +357,7 @@ struct Checked {
 fn order_code(code: &str) -> &'static str {
     match code {
         "HKCCS" => "HKCCS",
+        "HKCSE" => "HKCSE",
         "HKCSA" => "HKCSA",
         "HKCSL" => "HKCSL",
         "HKCDN" => "HKCDN",
@@ -372,6 +385,7 @@ fn check_order(
     let parts = parts(code, raw)?;
     let (offered, formats) = match code {
         "HKCCS" => (p.hkccs, &p.hkccs_formats),
+        "HKCSE" => (m.jobs.contains_key(code), &p.hkccs_formats),
         _ => (p.hkipz_versions.contains(&parts.version), &p.hkipz_formats),
     };
     if !offered {
@@ -389,7 +403,14 @@ fn check_order(
     };
     let debtor_iban = account.iban.clone().unwrap_or_default();
     let pain = parse_pain(&parts.message)?;
-    if pain.exec_date != EXECUTION_DATE {
+    if code == "HKCSE" {
+        if pain.exec_date == EXECUTION_DATE {
+            return Ok(Err(Answer::error(
+                "9210",
+                "Kein Ausführungsdatum angegeben",
+            )));
+        }
+    } else if pain.exec_date != EXECUTION_DATE {
         return Ok(Err(Answer::error(
             "9150",
             "Belegung nicht erlaubt: Ausführungsdatum muss 1999-01-01 sein",
@@ -456,7 +477,7 @@ fn check_listed(
     };
     let debtor_iban = account.iban.clone().unwrap_or_default();
     let order_id = parts.order_id.clone().unwrap_or_default();
-    let listed = super::standing::current_scheduled(s, done)
+    let listed = super::standing::current_scheduled(m, s, done)
         .into_iter()
         .find(|o| o.account == account.number && o.order_id.as_deref() == Some(&order_id));
     let Some(listed) = listed else {
@@ -546,7 +567,13 @@ pub(super) fn execute_payment(
         return Ok(execute_listed(m, done, c, vop_id));
     }
     let instant = c.code == "HKIPZ" && !c.converted;
-    let order_id = (c.code == "HKIPZ").then(|| format!("INST{:04}", done.len() + 1));
+    let order_id = match c.code {
+        "HKIPZ" => Some(format!("INST{:04}", done.len() + 1)),
+        "HKCSE" => Some(format!("TU{}", 9001 + done.len())),
+        _ => None,
+    };
+    let scheduled = c.code == "HKCSE";
+    let execution_date = scheduled.then(|| c.pain.exec_date.parse().ok()).flatten();
     done.push(Payment {
         order: c.code,
         version: c.parts.version,
@@ -561,11 +588,19 @@ pub(super) fn execute_payment(
         order_id: order_id.clone(),
         new_order_id: None,
         purpose: c.pain.purpose,
-        execution_date: None,
+        execution_date,
         details: None,
         vop_id,
         status_polls: 0,
     });
+    if scheduled {
+        let unnamed = m.standing.as_ref().is_some_and(|s| s.no_order_id_on_create);
+        return Ok(
+            Answer::code("0020", "Auftrag zur Ausführung vorgemerkt").with_data(HiCse1 {
+                order_id: order_id.filter(|_| !unnamed).as_deref().map(an),
+            }),
+        );
+    }
     let mut answer = Answer::code("0020", TEXT_OK);
     if let Some(order_id) = order_id {
         let pending = p.instant_status_after > 0;
@@ -1217,9 +1252,11 @@ impl State {
             }
             return self.vpa_with_tan(m, req, t, dialog);
         }
-        let order = ["HKCCS", "HKIPZ", "HKCSA", "HKCSL", "HKCDN", "HKCDL"]
-            .into_iter()
-            .find(|c| present.contains(c));
+        let order = [
+            "HKCCS", "HKIPZ", "HKCSE", "HKCSA", "HKCSL", "HKCDN", "HKCDL",
+        ]
+        .into_iter()
+        .find(|c| present.contains(c));
         let Some(order) = order else {
             if present != ["HKVPP"] || tan.is_some() {
                 return Err(format!("{present:?} is not a payment message of the bank"));

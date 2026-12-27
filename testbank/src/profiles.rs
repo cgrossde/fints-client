@@ -254,6 +254,8 @@ fn listed_orders(number: &'static str, pain: &'static str) -> StandingModel {
         first_is_next: false,
         new_order_id_on_change: false,
         payee_check_skipped_when_unchanged: false,
+        no_order_id_on_create: false,
+        created_listed_later: false,
     }
 }
 
@@ -306,8 +308,9 @@ const DKB_GIRO_JOBS: [&str; 33] = [
 ///   the TAN ([`OnMatch::Require`]).
 ///
 /// - **Standing orders, scheduled transfers:** HICDBS 1 and 2 (the model
-///   offers 1), HICDNS 1, HICDLS 1 and 2, HICSAS 1, HICSBS 1, HICSLS 1, as
-///   recorded; HIPINS `J` for HKCDB, HKCDN, HKCDL, HKCSB, HKCSA, HKCSL;
+///   offers 1), HICDNS 1, HICDLS 1 and 2, HICSES 1, HICSAS 1, HICSBS 1, HICSLS
+///   1, as recorded; HIPINS `J` for HKCDB, HKCDN, HKCDL, HKCSB, HKCSE,
+///   HKCSA, HKCSL;
 ///   HISPAS formats pain.001.001.03 and .09, so the client asks for .09
 ///   (live 2026-11-17, BPD). Listing (live 2026-11-29, seven orders on two
 ///   accounts): answered in pain.001.001.09 on one page each, no 3040 or
@@ -381,6 +384,7 @@ pub fn dkb() -> BankModel {
     jobs.insert("HKCDB", with_tan(&[1]));
     jobs.insert("HKCSB", with_tan(&[1]));
     jobs.insert("HKCDN", with_tan(&[1]));
+    jobs.insert("HKCSE", with_tan(&[1]));
     jobs.insert("HKCSA", with_tan(&[1]));
     // HIPINS `J`, but a delete went through without a challenge: 0020
     // and 3076 (live 2026-12-01).
@@ -462,6 +466,7 @@ pub fn dkb() -> BankModel {
                 1,
                 "1+1+0+0:0:30:N:N:J:J:J:J:J:J:J:0102030612:010203040506070809101112131415161718192021222324252627282930",
             ),
+            ("HICSES", 1, "1+1+0+1:360"),
             ("HICSAS", 1, "1+1+0+1:360"),
             ("HICSBS", 1, "1+1+0+N:N"),
             ("HICSLS", 1, "1+1+0+N"),
@@ -530,8 +535,8 @@ const PAIN001_09: &str = "urn:iso:std:iso:20022:tech:xsd:pain.001.001.09";
 ///   HKVPA with the TAN after a match.
 ///
 /// - **Standing orders, scheduled transfers:** HICDBS 1, HICDNS 1, HICDLS
-///   1, HICSAS 1, HICSBS 1, HICSLS 1 as recorded; HIPINS `N` for HKCDB and
-///   HKCSB, `J` for HKCDN, HKCDL, HKCSA, HKCSL (live 2026-11-17, BPD). The
+///   1, HICSES 1, HICSAS 1, HICSBS 1, HICSLS 1 as recorded; HIPINS `N` for
+///   HKCDB and HKCSB, `J` for HKCDN, HKCDL, HKCSE, HKCSA, HKCSL (live 2026-11-17, BPD). The
 ///   clearing account's UPD lists none of them (live 2026-11-17, UPD).
 ///   On the clearing account both are refused: HIRMG 9050, HIRMS 9380
 ///   twice, the second "Terminueberweisung-Auftragstyp ohne Girokonto …
@@ -590,7 +595,7 @@ pub fn comdirect() -> BankModel {
     jobs.insert("HKWPD", JobSpec::new(&[5]));
     jobs.insert("HKCDB", JobSpec::new(&[1]));
     jobs.insert("HKCSB", JobSpec::new(&[1]));
-    for code in ["HKCDN", "HKCDL", "HKCSA", "HKCSL"] {
+    for code in ["HKCDN", "HKCDL", "HKCSE", "HKCSA", "HKCSL"] {
         jobs.insert(code, with_tan(&[1]));
     }
 
@@ -661,6 +666,7 @@ pub fn comdirect() -> BankModel {
     }
     model.standing = Some(StandingModel {
         params: vec![
+            ("HICSES", 1, "999+1+0+1:365"),
             ("HICSAS", 1, "999+1+0+1:365"),
             ("HICSBS", 1, "999+1+0+N:N"),
             ("HICSLS", 1, "999+1+0+J"),

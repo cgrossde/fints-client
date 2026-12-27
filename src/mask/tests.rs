@@ -440,20 +440,23 @@ fn standing_orders_hide_account_ids_dates_and_pain() {
 }
 
 #[test]
-fn standing_order_changes_and_deletes_are_masked() {
+fn new_changed_and_deleted_orders_are_masked() {
     let msg = format!(
         "HKCDN:3:1+{IBAN}:COBADEFFXXX:::+{URN}+{}++DA-4711+20270115:M:1:15'\
          HKCDL:4:1+{IBAN}:COBADEFFXXX:::+{URN}+{}++DA-4711+20270115:M:1:15'\
          HKCSA:5:1+{IBAN}:COBADEFFXXX:::+{URN}+{}+TU-4711'\
          HKCSL:6:1+{IBAN}:COBADEFFXXX:::+++TU-4711'\
-         HICSA:7:1:5+TU-4712+TU-4711'",
+         HICSA:7:1:5+TU-4712+TU-4711'\
+         HKCSE:8:1+{IBAN}:COBADEFFXXX:::+{URN}+{}'\
+         HICSE:9:1:8+TU-4713'",
+        binary(&pain001()),
         binary(&pain001()),
         binary(&pain001()),
         binary(&pain001())
     );
     for out in [masked(&msg), traced(&msg, &ids())] {
         assert_hidden(&out, PAIN_SECRETS);
-        assert_hidden(&out, &[IBAN, "DA-4711", "TU-4711", "TU-4712"]);
+        assert_hidden(&out, &[IBAN, "DA-4711", "TU-4711", "TU-4712", "TU-4713"]);
     }
 }
 

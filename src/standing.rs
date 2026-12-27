@@ -1,9 +1,10 @@
 //! Standing orders and scheduled transfers: the schedule of a standing
-//! order and the bank's rules for changing and deleting them
+//! order, new orders, and the bank's rules for creating, changing and
+//! deleting them
 //! (docs/standing-orders-design.md, sections 2 and 3). The listing jobs are
 //! in `jobs`; these types are re-exported there.
 //!
-//! The rules come from the BPD (HICDNS, HICDLS, HICSAS, HICSLS) and are
+//! The rules come from the BPD (HICDNS, HICDLS, HICSES, HICSAS, HICSLS) and are
 //! bank-wide: [`Capabilities`](crate::jobs::Capabilities) carries them once.
 
 use jiff::civil::{Date, Weekday};
@@ -18,8 +19,8 @@ use crate::protocol::Account;
 use crate::types::{Bic, Iban};
 
 use crate::codec::defs::{
-    ScheduledChangeParameters1, ScheduledDeleteParameters1, StandingOrderChangeParameters1,
-    StandingOrderDeleteParameters1,
+    ScheduledChangeParameters1, ScheduledCreateParameters1, ScheduledDeleteParameters1,
+    StandingOrderChangeParameters1, StandingOrderDeleteParameters1,
 };
 use crate::codec::{Dig, Num};
 
@@ -70,6 +71,14 @@ impl ExecutionDay {
 pub struct LeadDays {
     pub min: u16,
     pub max: u16,
+}
+
+impl LeadDays {
+    /// Whether `date` lies in `today` + min to `today` + max.
+    fn allows(self, date: Date, today: Date) -> bool {
+        let days = (date - today).get_days();
+        (i32::from(self.min)..=i32::from(self.max)).contains(&days)
+    }
 }
 
 /// Which fields of a standing order the bank lets a change touch (HICDNS,
@@ -132,9 +141,12 @@ pub struct StandingOrderRules {
 }
 
 /// What the bank allows with scheduled transfers. Present when the BPD
-/// offers the listing (HICSBS).
+/// offers the listing (HICSBS) or creating one (HICSES).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ScheduledTransferRules {
+    /// HICSES: the window a new transfer's execution date must lie in
+    /// (today + min to today + max); `None`: creating not offered.
+    pub create: Option<LeadDays>,
     /// HICSAS: the window a changed execution date must lie in (today +
     /// min to today + max); `None`: changes not offered.
     pub change: Option<LeadDays>,
@@ -615,12 +627,8 @@ impl StandingOrderEdit {
         if touched && !s.starts_on_schedule() {
             return Err(invalid(F::FirstExecution, R::OffSchedule));
         }
-        if s.first != old.first {
-            let days = (s.first - today).get_days();
-            let lead = change.lead_days;
-            if days < i32::from(lead.min) || days > i32::from(lead.max) {
-                return Err(invalid(F::FirstExecution, R::OutsideLeadTime));
-            }
+        if s.first != old.first && !change.lead_days.allows(s.first, today) {
+            return Err(invalid(F::FirstExecution, R::OutsideLeadTime));
         }
         if s.last != old.last
             && let Some(last) = s.last
@@ -714,6 +722,44 @@ fn transfer_of(
     }
 }
 
+/// A scheduled transfer to create (with
+/// [`create_scheduled_transfer`](crate::jobs::create_scheduled_transfer)):
+/// a [`Transfer`] and the day the bank is to run it.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct NewScheduledTransfer {
+    /// Goes out as a standard transfer: [`Instant::Prefer`] is as
+    /// [`Instant::No`], [`Instant::Require`] is refused.
+    pub transfer: Transfer,
+    /// Today + min to today + max days of the bank's lead time (HICSES).
+    pub execution_date: Date,
+}
+
+impl NewScheduledTransfer {
+    /// Check the order before contact; the job runs it too, and nothing is
+    /// sent on an error. The bank must offer HKCSE, the execution date
+    /// must lie in its lead time from `today`, and the payment must pass
+    /// [`Transfer::check`] (which takes `upd_holder`).
+    pub fn check(
+        &self,
+        rules: &ScheduledTransferRules,
+        today: Date,
+        upd_holder: Option<&str>,
+    ) -> Result<CheckedTransfer, InvalidTransfer> {
+        use InvalidReason as R;
+        use TransferField as F;
+        let Some(lead) = rules.create else {
+            return Err(invalid(F::ExecutionDate, R::NotOffered));
+        };
+        if !lead.allows(self.execution_date, today) {
+            return Err(invalid(F::ExecutionDate, R::OutsideLeadTime));
+        }
+        if self.transfer.instant == Instant::Require {
+            return Err(invalid(F::Instant, R::NotOffered));
+        }
+        self.transfer.check(upd_holder)
+    }
+}
+
 /// A change of a listed scheduled transfer: from
 /// [`ScheduledTransfer::edit`], with the public fields changed as the
 /// order is to run.
@@ -783,22 +829,36 @@ impl ScheduledTransferEdit {
         let Some(lead) = rules.change else {
             return Err(invalid(F::OrderId, R::NotOffered));
         };
-        let days = (self.execution_date - today).get_days();
-        if days < i32::from(lead.min) || days > i32::from(lead.max) {
+        if !lead.allows(self.execution_date, today) {
             return Err(invalid(F::ExecutionDate, R::OutsideLeadTime));
         }
         Ok(())
     }
 }
 
-/// How the bank took a change or delete.
+/// How the bank took a new order, a change or a delete.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum OrderStatus {
     /// Taken for processing (`0010`, or `3076` without `0020`); for a
     /// delete, "zur Löschung vorgemerkt".
     Accepted,
-    /// Done (`0020`).
+    /// Done (`0020`); for a new order, "zur Ausführung vorgemerkt": the
+    /// bank holds it, the money moves on its date.
     Executed,
+}
+
+/// The value of a create job.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OrderCreated {
+    /// HICSE "Auftragsidentifikation"; `None` when the bank did not name
+    /// it. List the orders to get it: `end_to_end_id` finds the order when
+    /// the bank lists that.
+    pub order_id: Option<String>,
+    /// `EndToEndId` as sent (generated when the transfer gave none).
+    pub end_to_end_id: String,
+    pub status: OrderStatus,
+    /// What the bank reported for the payee; `None` when no HKVPP was sent.
+    pub payee_check: Option<VopResult>,
 }
 
 /// The value of a change job.
@@ -1009,6 +1069,10 @@ pub(crate) fn standing_delete(p: &StandingOrderDeleteParameters1) -> StandingOrd
         scheduled: p.scheduled_delete.value(),
         order_data_required: p.order_data_required.value(),
     }
+}
+
+pub(crate) fn scheduled_create(p: &ScheduledCreateParameters1) -> LeadDays {
+    lead(p.min_lead, p.max_lead)
 }
 
 pub(crate) fn scheduled_change(p: &ScheduledChangeParameters1) -> LeadDays {

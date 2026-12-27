@@ -17,6 +17,8 @@ pub mod hicsa;
 pub mod hicsas;
 pub mod hicsb;
 pub mod hicsbs;
+pub mod hicse;
+pub mod hicses;
 pub mod hicsls;
 pub mod hiips;
 pub mod hiipss;
@@ -49,6 +51,7 @@ pub mod hkcdl;
 pub mod hkcdn;
 pub mod hkcsa;
 pub mod hkcsb;
+pub mod hkcse;
 pub mod hkcsl;
 pub mod hkend;
 pub mod hkidn;
@@ -87,6 +90,8 @@ pub use hicsa::HiCsa1;
 pub use hicsas::{HiCsas1, ScheduledChangeParameters1};
 pub use hicsb::HiCsb1;
 pub use hicsbs::{HiCsbs1, ScheduledListParameters1};
+pub use hicse::HiCse1;
+pub use hicses::{HiCses1, ScheduledCreateParameters1};
 pub use hicsls::{HiCsls1, ScheduledDeleteParameters1};
 pub use hiips::HiIps1;
 pub use hiipss::{HiIpss1, InstantStatusParameters1};
@@ -126,6 +131,7 @@ pub use hkcdl::HkCdl1;
 pub use hkcdn::HkCdn1;
 pub use hkcsa::HkCsa1;
 pub use hkcsb::HkCsb1;
+pub use hkcse::HkCse1;
 pub use hkcsl::HkCsl1;
 pub use hkend::HkEnd1;
 pub use hkidn::HkIdn2;
@@ -235,12 +241,15 @@ pub(crate) mod testing {
             super::hicsas::SAMPLES,
             super::hicsb::SAMPLES,
             super::hicsbs::SAMPLES,
+            super::hicse::SAMPLES,
+            super::hicses::SAMPLES,
             super::hicsls::SAMPLES,
             super::hkcdb::SAMPLES,
             super::hkcdl::SAMPLES,
             super::hkcdn::SAMPLES,
             super::hkcsa::SAMPLES,
             super::hkcsb::SAMPLES,
+            super::hkcse::SAMPLES,
             super::hkcsl::SAMPLES,
         ]
         .concat()

@@ -1,6 +1,6 @@
 # fints-client
 
-Rust client for **FinTS 3.0**, the online-banking protocol of German banks (formerly HBCI). Read balances, transactions and securities holdings, send SEPA and instant transfers with the payee name check (Verification of Payee), and list, change and delete standing orders and scheduled transfers. PIN/TAN only.
+Rust client for **FinTS 3.0**, the online-banking protocol of German banks (formerly HBCI). Read balances, transactions and securities holdings, send SEPA and instant transfers with the payee name check (Verification of Payee), list, change and delete standing orders and scheduled transfers, and create scheduled transfers. PIN/TAN only.
 
 [![crates.io](https://img.shields.io/crates/v/fints-client.svg)](https://crates.io/crates/fints-client)
 [![docs.rs](https://img.shields.io/docsrs/fints-client)](https://docs.rs/fints-client)
@@ -83,13 +83,13 @@ let state = dialog.end().await?; // store it for the next run
 | Holdings of a securities account (depot) | `jobs::holdings` | HKWPD (MT535) |
 | Depot transactions | `jobs::depot_transactions` | HKWDU (MT536) |
 | Standing orders: list, change, delete | `jobs::standing_orders`, `jobs::change_standing_order`, `jobs::delete_standing_order` | HKCDB, HKCDN, HKCDL |
-| Scheduled transfers: list, change, delete | `jobs::scheduled_transfers`, `jobs::change_scheduled_transfer`, `jobs::delete_scheduled_transfer` | HKCSB, HKCSA, HKCSL |
+| Scheduled transfers: list, create, change, delete | `jobs::scheduled_transfers`, `jobs::create_scheduled_transfer`, `jobs::change_scheduled_transfer`, `jobs::delete_scheduled_transfer` | HKCSB, HKCSE, HKCSA, HKCSL |
 | SEPA transfer, instant transfer | `jobs::transfer` | HKCCS, HKIPZ, pain.001 |
 | Payee check (Verification of Payee) | part of `jobs::transfer` | HKVPP, HKVPA, pain.002 |
 | TAN: app approval, typed TAN, photoTAN image, flicker code (passed through for you to render) | `Dialog::poll`, `Dialog::submit_tan` | HKTAN 5 to 7 |
 | Pause a dialog and resume it in a new process | `Dialog::freeze`, `Dialog::thaw` | |
 
-**Not supported:** HBCI chip cards and RDH keys, creating standing orders and scheduled transfers, direct debits, statement PDFs and the postbox, the savings banks' proprietary credit-card bookings and depot history. No UI and no storage: those are yours.
+**Not supported:** HBCI chip cards and RDH keys, creating standing orders, direct debits, statement PDFs and the postbox, the savings banks' proprietary credit-card bookings and depot history. No UI and no storage: those are yours.
 
 Cargo features: `http` (default, HTTPS transport with reqwest and rustls; without it you supply the transport), `trace` (masked recordings), `testbank` (registers the local test bank as a bank) and `tooling` (the protocol internals).
 
@@ -131,7 +131,7 @@ If the bank accepted everything, it works as it is. If not, the table shows wher
 
 [![The components of fints-client: your application on top, the modules of the crate in the middle, a bank or the test bank below](docs/architecture.svg)](https://cgrossde.github.io/fints-client/)
 
-One crate, layers pointing downwards only: about 20,000 lines of library code, with 104 segment versions declared as Rust structs by a derive macro. The rest of the repository is tests (over 900), the synthetic test bank and replay fixtures. [docs/architecture.md](docs/architecture.md) explains each layer, the [interactive architecture page](https://cgrossde.github.io/fints-client/) lets you click through the components and three typical flows, and [docs/README.md](docs/README.md) lists every document from overview to detail.
+One crate, layers pointing downwards only: about 20,000 lines of library code, with 107 segment versions declared as Rust structs by a derive macro. The rest of the repository is tests (over 900), the synthetic test bank and replay fixtures. [docs/architecture.md](docs/architecture.md) explains each layer, the [interactive architecture page](https://cgrossde.github.io/fints-client/) lets you click through the components and three typical flows, and [docs/README.md](docs/README.md) lists every document from overview to detail.
 
 ## Inspired by
 

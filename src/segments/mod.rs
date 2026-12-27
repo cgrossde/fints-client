@@ -62,6 +62,8 @@ pub enum Order {
     StandingOrders,
     /// HKCSB, the scheduled transfers of an account.
     ScheduledTransfers,
+    /// HKCSE, create a scheduled transfer.
+    CreateScheduledTransfer,
     /// HKCSA, change a scheduled transfer.
     ChangeScheduledTransfer,
     /// HKCSL, delete a scheduled transfer.
@@ -88,6 +90,7 @@ impl Order {
         Order::InstantStatus,
         Order::StandingOrders,
         Order::ScheduledTransfers,
+        Order::CreateScheduledTransfer,
         Order::ChangeScheduledTransfer,
         Order::DeleteScheduledTransfer,
         Order::ChangeStanding,
@@ -110,6 +113,7 @@ impl Order {
             Order::InstantStatus => "HKIPS",
             Order::StandingOrders => "HKCDB",
             Order::ScheduledTransfers => "HKCSB",
+            Order::CreateScheduledTransfer => "HKCSE",
             Order::ChangeScheduledTransfer => "HKCSA",
             Order::DeleteScheduledTransfer => "HKCSL",
             Order::ChangeStanding => "HKCDN",
@@ -135,6 +139,7 @@ impl Order {
             Order::InstantStatus => &[1],
             Order::StandingOrders => &[1],
             Order::ScheduledTransfers => &[1],
+            Order::CreateScheduledTransfer => &[1],
             Order::ChangeScheduledTransfer => &[1],
             Order::DeleteScheduledTransfer => &[1],
             Order::ChangeStanding => &[1],
@@ -212,6 +217,9 @@ mod tests {
             }
             Order::ScheduledTransfers => {
                 request::hkcsb(3, version, &giro, &["pain".into()], Some("TD"))?.degs
+            }
+            Order::CreateScheduledTransfer => {
+                request::hkcse(3, version, &giro, "pain", b"<x/>")?.degs
             }
             Order::ChangeScheduledTransfer => {
                 request::hkcsa(3, version, &giro, "pain", b"<x/>", "TU1")?.degs

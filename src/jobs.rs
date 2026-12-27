@@ -415,6 +415,7 @@ impl JobValue for TransferReceipt {}
 impl JobValue for InstantStatus {}
 impl JobValue for Listing<StandingOrder> {}
 impl JobValue for Listing<ScheduledTransfer> {}
+impl JobValue for OrderCreated {}
 impl JobValue for OrderChanged {}
 impl JobValue for OrderDeleted {}
 
@@ -433,6 +434,8 @@ mod sealed {
         InstantStatus,
         StandingOrders,
         ScheduledTransfers,
+        /// A new order.
+        OrderCreate,
         /// A change of a listed order.
         OrderChange,
         /// A delete of a listed order.
@@ -450,6 +453,7 @@ mod sealed {
         InstantStatus(InstantStatus),
         StandingOrders(Listing<StandingOrder>),
         ScheduledTransfers(Listing<ScheduledTransfer>),
+        OrderCreated(OrderCreated),
         OrderChanged(OrderChanged),
         OrderDeleted(OrderDeleted),
     }
@@ -501,6 +505,7 @@ sealed_value! {
     InstantStatus => InstantStatus, InstantStatus;
     Listing<StandingOrder> => StandingOrders, StandingOrders;
     Listing<ScheduledTransfer> => ScheduledTransfers, ScheduledTransfers;
+    OrderCreated => OrderCreate, OrderCreated;
     OrderChanged => OrderChange, OrderChanged;
     OrderDeleted => OrderDelete, OrderDeleted;
 }
@@ -518,14 +523,14 @@ mod instant_status;
 pub use instant_status::{InstantStatus, SepaOrderStatus, StatusSource, instant_status};
 mod standing_orders;
 pub use crate::standing::{
-    ChangeableFields, DeleteRules, ExecutionDay, Interval, LeadDays, Listing, NextExecution,
-    OrderChanged, OrderDeleted, OrderStatus, Payment, PaymentEdit, Schedule, ScheduledTransfer,
-    ScheduledTransferEdit, ScheduledTransferRules, StandingOrder, StandingOrderChangeRules,
-    StandingOrderEdit, StandingOrderRules, UnreadableOrder,
+    ChangeableFields, DeleteRules, ExecutionDay, Interval, LeadDays, Listing, NewScheduledTransfer,
+    NextExecution, OrderChanged, OrderCreated, OrderDeleted, OrderStatus, Payment, PaymentEdit,
+    Schedule, ScheduledTransfer, ScheduledTransferEdit, ScheduledTransferRules, StandingOrder,
+    StandingOrderChangeRules, StandingOrderEdit, StandingOrderRules, UnreadableOrder,
 };
 pub use standing_orders::{
-    change_scheduled_transfer, change_standing_order, delete_scheduled_transfer,
-    delete_standing_order, scheduled_transfers, standing_orders,
+    change_scheduled_transfer, change_standing_order, create_scheduled_transfer,
+    delete_scheduled_transfer, delete_standing_order, scheduled_transfers, standing_orders,
 };
 mod transfer;
 pub use transfer::{
@@ -661,8 +666,9 @@ enum JobInput {
         touchdown: Option<TouchdownPoint>,
         found: Vec<DepotTransaction>,
     },
-    /// HKCCS or HKIPZ with the payee check; also a change (HKCSA, HKCDN)
-    /// or delete (HKCSL, HKCDL) of a listed order, which go the same way.
+    /// HKCCS or HKIPZ with the payee check; also a new scheduled transfer
+    /// (HKCSE), and a change (HKCSA, HKCDN) or delete (HKCSL, HKCDL) of a
+    /// listed order, which go the same way.
     Transfer(Box<PaymentJob>),
     /// HKIPS; `min_wait` (seconds) is HIIPSS "Mindestwartezeit".
     InstantStatus {

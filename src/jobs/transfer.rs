@@ -13,14 +13,14 @@
 use jiff::civil::Time;
 
 use super::*;
-use crate::codec::defs::{HiCdn1, HiCsa1, HiIpz1, HiIpz2, HiVpp1};
+use crate::codec::defs::{HiCdn1, HiCsa1, HiCse1, HiIpz1, HiIpz2, HiVpp1};
 use crate::codec::{RawSegment, decode_segment};
 use crate::formats::pain001::{self, Pain001Descriptor, Pain001Version, PainIds};
 use crate::protocol::{FormatLists, VersionMismatch, VopDelivery};
 use crate::standing::{
-    OrderChanged, OrderDeleted, OrderDetails, OrderStatus, ScheduledTransfer,
-    ScheduledTransferEdit, ScheduledTransferRules, StandingOrder, StandingOrderEdit,
-    StandingOrderRules,
+    NewScheduledTransfer, OrderChanged, OrderCreated, OrderDeleted, OrderDetails, OrderStatus,
+    ScheduledTransfer, ScheduledTransferEdit, ScheduledTransferRules, StandingOrder,
+    StandingOrderEdit, StandingOrderRules,
 };
 
 mod input;
@@ -120,6 +120,8 @@ enum PaymentKind {
     Ccs,
     /// HKIPZ at `version`; `convert` is HKIPZ 2's conversion flag.
     Ipz { version: u16, convert: Option<bool> },
+    /// HKCSE: a new scheduled transfer; the date is in the pain.001.
+    ScheduledCreate,
     /// HKCSA: a listed scheduled transfer as it is to run.
     ScheduledChange { order_id: String },
     /// HKCSL; `send_data`: the pain.001 goes with it (HICSLS "Senden der
@@ -138,10 +140,10 @@ enum PaymentKind {
     },
 }
 
-/// A payment order in flight, or a change or delete of a listed order: the
-/// pain.001 bytes as built, and the payee check so far. Part of a paused
-/// dialog (payments design 3.8). A delete without order data carries an
-/// empty pain.001 that is never sent.
+/// A payment order in flight (also a new scheduled one), or a change or
+/// delete of a listed order: the pain.001 bytes as built, and the payee
+/// check so far. Part of a paused dialog (payments design 3.8). A delete
+/// without order data carries an empty pain.001 that is never sent.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(super) struct PaymentJob {
     from: Account,
@@ -337,6 +339,26 @@ impl PaymentJob {
         })
     }
 
+    /// HKCSE for `order` (docs/standing-orders-design.md 4.6): checked by
+    /// [`NewScheduledTransfer::check`], the pain.001 version chosen as for
+    /// HKCCS, with the execution date. Sends nothing.
+    pub(super) fn prepare_scheduled_create(
+        params: &BankParams,
+        order: &NewScheduledTransfer,
+        today: Date,
+        ids: &PainIds,
+        created: DateTime,
+    ) -> Result<Self> {
+        params.order_version(Order::CreateScheduledTransfer)?;
+        let holder = upd_holder(params, &order.transfer.from);
+        let checked = order.check(&scheduled_rules(params), today, holder)?;
+        let descriptor = descriptor_for(params, Order::CreateScheduledTransfer)?;
+        let mut input = checked.pain_input(false);
+        input.execution_date = Some(order.execution_date);
+        let kind = PaymentKind::ScheduledCreate;
+        Self::build(params, kind, &checked, input, &descriptor, ids, created)
+    }
+
     /// HKCSA for `edit` (docs/standing-orders-design.md 4.3): checked by
     /// [`ScheduledTransferEdit::check`], a fresh pain.001 in the listed
     /// version with the new execution date. Sends nothing.
@@ -347,13 +369,7 @@ impl PaymentJob {
         ids: &PainIds,
         created: DateTime,
     ) -> Result<Self> {
-        let rules = params
-            .bpd()
-            .and_then(|b| b.scheduled_transfer_rules())
-            .unwrap_or(ScheduledTransferRules {
-                change: None,
-                delete: false,
-            });
+        let rules = scheduled_rules(params);
         params.order_version(Order::ChangeScheduledTransfer)?;
         edit.check_rules(&rules, today)?;
         let order = edit.order();
@@ -376,12 +392,7 @@ impl PaymentJob {
         created: DateTime,
     ) -> Result<Self> {
         let bpd = params.bpd();
-        let rules =
-            bpd.and_then(|b| b.scheduled_transfer_rules())
-                .unwrap_or(ScheduledTransferRules {
-                    change: None,
-                    delete: false,
-                });
+        let rules = scheduled_rules(params);
         params.order_version(Order::DeleteScheduledTransfer)?;
         order.check_delete(&rules)?;
         let send_data = bpd
@@ -492,6 +503,7 @@ impl PaymentJob {
     pub(super) fn job(&self) -> Job {
         match self.kind {
             PaymentKind::Ccs | PaymentKind::Ipz { .. } => Job::Transfer,
+            PaymentKind::ScheduledCreate => Job::OrderCreate,
             PaymentKind::ScheduledChange { .. } | PaymentKind::StandingChange { .. } => {
                 Job::OrderChange
             }
@@ -514,6 +526,11 @@ impl PaymentJob {
                 descriptor: self.descriptor.clone(),
                 pain: self.pain.clone(),
                 convert: *convert,
+            },
+            PaymentKind::ScheduledCreate => Segment::ScheduledCreate {
+                account: self.from.clone(),
+                descriptor: self.descriptor.clone(),
+                pain: self.pain.clone(),
             },
             PaymentKind::ScheduledChange { order_id } => Segment::ScheduledChange {
                 account: self.from.clone(),
@@ -662,7 +679,7 @@ impl PaymentJob {
     }
 
     /// The job's value from the answer that ended it: a transfer's
-    /// receipt, a change's HICSA, a delete's status.
+    /// receipt, a new order's HICSE, a change's HICSA, a delete's status.
     pub(super) fn value(&self, response: &Response, params: &BankParams, sent_on: Date) -> Value {
         let status = if executed(response) {
             OrderStatus::Executed
@@ -673,6 +690,12 @@ impl PaymentJob {
             PaymentKind::Ccs | PaymentKind::Ipz { .. } => {
                 Value::Transfer(self.receipt(response, params, sent_on))
             }
+            PaymentKind::ScheduledCreate => Value::OrderCreated(OrderCreated {
+                order_id: read_created_order_id(response),
+                end_to_end_id: self.end_to_end_id.clone(),
+                status,
+                payee_check: self.payee_check(),
+            }),
             PaymentKind::ScheduledChange { order_id }
             | PaymentKind::StandingChange { order_id, .. } => {
                 let (new, previous) = read_new_order_id(response, self.code()).unzip();
@@ -695,15 +718,11 @@ impl PaymentJob {
     fn receipt(&self, response: &Response, params: &BankParams, sent_on: Date) -> TransferReceipt {
         let order_id = read_hiipz(response);
         let sent_as = match self.kind {
-            PaymentKind::Ccs
-            | PaymentKind::ScheduledChange { .. }
-            | PaymentKind::ScheduledDelete { .. }
-            | PaymentKind::StandingChange { .. }
-            | PaymentKind::StandingDelete { .. } => SentAs::Standard,
             PaymentKind::Ipz { .. } if response.has(Kind::ConvertedToStandard) => {
                 SentAs::InstantConverted
             }
             PaymentKind::Ipz { .. } => SentAs::Instant,
+            _ => SentAs::Standard,
         };
         let status = if response.has(Kind::InstantStatusQuery) {
             let min_wait = params
@@ -742,6 +761,7 @@ impl PaymentKind {
         match self {
             Self::Ccs => "HKCCS",
             Self::Ipz { .. } => "HKIPZ",
+            Self::ScheduledCreate => "HKCSE",
             Self::ScheduledChange { .. } => "HKCSA",
             Self::ScheduledDelete { .. } => "HKCSL",
             Self::StandingChange { .. } => "HKCDN",
@@ -785,6 +805,19 @@ fn listed_descriptor(listed: &str) -> Result<Pain001Descriptor> {
     })
 }
 
+/// HICSE "Auftragsidentifikation"; none when the bank sent no HICSE or
+/// left it empty, and an unreadable one is logged, never an error (the
+/// order is in).
+fn read_created_order_id(response: &Response) -> Option<String> {
+    match decode_segment::<HiCse1>(response.find_segment("HICSE")?) {
+        Ok((_, v)) => v.order_id.map(|id| id.as_str().to_string()),
+        Err(e) => {
+            warn!("[FinTS] HICSE unreadable: {e}");
+            None
+        }
+    }
+}
+
 /// HICSA (for HKCSA) or HICDN (for HKCDN): the order ID and the old one;
 /// an unreadable segment is logged, never an error (the change is
 /// through).
@@ -803,6 +836,18 @@ fn read_new_order_id(response: &Response, order: &str) -> Option<(String, Option
             None
         }
     }
+}
+
+/// The scheduled-transfer rules of the BPD; none offered without them.
+fn scheduled_rules(params: &BankParams) -> ScheduledTransferRules {
+    params
+        .bpd()
+        .and_then(|b| b.scheduled_transfer_rules())
+        .unwrap_or(ScheduledTransferRules {
+            create: None,
+            change: None,
+            delete: false,
+        })
 }
 
 /// The standing-order rules of the BPD; none offered without them.

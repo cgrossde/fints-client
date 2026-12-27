@@ -145,6 +145,12 @@ pub(crate) enum Segment {
         descriptors: Vec<String>,
         touchdown: Option<TouchdownPoint>,
     },
+    /// HKCSE: create a scheduled transfer, the pain.001 bytes as built.
+    ScheduledCreate {
+        account: Account,
+        descriptor: String,
+        pain: Vec<u8>,
+    },
     /// HKCSA: change a scheduled transfer, the pain.001 bytes as built.
     ScheduledChange {
         account: Account,
@@ -357,6 +363,14 @@ impl Segment {
                     descriptors,
                     td(touchdown),
                 )
+            }
+            Segment::ScheduledCreate {
+                account,
+                descriptor,
+                pain,
+            } => {
+                let version = params.order_version(Order::CreateScheduledTransfer)?;
+                request::hkcse(number, version, &with_flag(account), descriptor, pain)
             }
             Segment::ScheduledChange {
                 account,
