@@ -44,6 +44,7 @@ use rust_decimal::Decimal;
 
 use crate::banks::BookingIdSource;
 use crate::error::{FinTSError, Result};
+use crate::formats::xml::to_utf8;
 use crate::types::{Bic, Currency, Iban, Transaction, TransactionStatus};
 
 /// Parse one camt.052 XML document into transactions, in document order.
@@ -54,6 +55,9 @@ use crate::types::{Bic, Currency, Iban, Transaction, TransactionStatus};
 /// that know a document holds pending entries (HICAZ's second data element)
 /// may override it.
 ///
+/// Text is UTF-8, or the declared ISO-8859-1, ISO-8859-15 or Windows-1252;
+/// a document in another charset is an error.
+///
 /// `booking_id` is the bank profile's rule for
 /// [`Transaction::booking_id`]: with
 /// [`BookingIdSource::CamtEntryAcctSvcrRef`] an entry with `<Sts>BOOK` gets
@@ -62,7 +66,8 @@ use crate::types::{Bic, Currency, Iban, Transaction, TransactionStatus};
 /// A reference that occurs on more than one entry of the document is
 /// dropped from all of them.
 pub fn parse_camt052(xml: &[u8], booking_id: BookingIdSource) -> Result<Vec<Transaction>> {
-    let mut reader = Reader::from_reader(xml);
+    let xml = to_utf8(xml).map_err(camt_err)?;
+    let mut reader = Reader::from_reader(xml.as_ref());
 
     let mut buf = Vec::new();
     let mut path: Vec<String> = Vec::new();
@@ -659,6 +664,7 @@ fn dk_bank_tx_code(code: Option<&str>) -> (Option<String>, Option<String>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use encoding_rs::{Encoding, WINDOWS_1252};
 
     fn d(y: i16, m: i8, day: i8) -> Date {
         Date::new(y, m, day).unwrap()
@@ -728,6 +734,57 @@ mod tests {
   </Rpt>
  </BkToCstmrAcctRpt>
 </Document>"#;
+
+    #[test]
+    fn declared_latin1_document_is_read() {
+        for (charset, name) in [
+            ("ISO-8859-1", "J\u{f6}rg M\u{fc}ller"),
+            ("ISO-8859-15", "Caf\u{e9} 5 \u{20ac}"),
+        ] {
+            let xml = REPORT
+                .replace("UTF-8", charset)
+                .replace("Musterfirma AG", name);
+            let bytes = Encoding::for_label(charset.as_bytes())
+                .unwrap()
+                .encode(&xml)
+                .0;
+            assert!(std::str::from_utf8(&bytes).is_err());
+            let parsed = parse_camt052(&bytes, BookingIdSource::None).unwrap();
+            assert_eq!(parsed[1].applicant_name.as_deref(), Some(name));
+        }
+    }
+
+    #[test]
+    fn utf8_document_with_a_wrong_label_is_read_as_utf8() {
+        for charset in ["ISO-8859-1", "ISO-8859-15", "windows-1252", "GBK", "none"] {
+            let xml = REPORT
+                .replace("UTF-8", charset)
+                .replace("Musterfirma AG", "J\u{f6}rg M\u{fc}ller");
+            let parsed = parse_camt052(xml.as_bytes(), BookingIdSource::None).unwrap();
+            assert_eq!(
+                parsed[1].applicant_name.as_deref(),
+                Some("J\u{f6}rg M\u{fc}ller"),
+                "{charset}"
+            );
+        }
+    }
+
+    #[test]
+    fn undecodable_document_is_an_error() {
+        for (charset, why) in [
+            ("GBK", "unsupported charset \"GBK\""),
+            ("Shift_JIS", "unsupported charset \"Shift_JIS\""),
+            ("none", "unsupported charset \"none\""),
+            ("UTF-8", "bad text"),
+        ] {
+            let xml = REPORT
+                .replace("UTF-8", charset)
+                .replace("Musterfirma AG", "M\u{fc}ller");
+            let bytes = WINDOWS_1252.encode(&xml).0;
+            let err = parse_camt052(&bytes, BookingIdSource::None).unwrap_err();
+            assert!(err.to_string().contains(why), "{charset}: {err}");
+        }
+    }
 
     /// Synthetic report in the shape DKB sends (camt.052.001.08, `Sts/Cd`,
     /// the bank reference at entry level, live 2026-11-17): two booked

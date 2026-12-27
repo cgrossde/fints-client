@@ -13,6 +13,6 @@ pub(crate) mod pain001;
 pub(crate) mod pain002;
 pub mod sepa;
 pub(crate) mod tag86;
-mod xml;
+pub(crate) mod xml;
 
 pub(crate) use absent::absent;

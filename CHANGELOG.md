@@ -4,6 +4,10 @@ What changed for users of the library, newest first. New entries go under `Unrel
 
 ## Unreleased
 
+### Fixed
+
+- XML from the bank in ISO-8859-1, ISO-8859-15 or Windows-1252 is read in the charset it declares: camt statements (ISO-8859-1 seen live), listed standing orders and scheduled transfers (pain.001) and payee check reports (pain.002). Before, the first umlaut failed the whole document, for a statement with `CAMT parse error: bad text`. A document that is valid UTF-8 is read as UTF-8 whatever it declares; any other charset is an error that names it. Nothing to do.
+
 ## 0.4.0 — 2026-12-27
 
 ### Added
