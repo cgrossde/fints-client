@@ -406,7 +406,9 @@ fn standing_orders_hide_account_ids_dates_and_pain() {
          HICDB:4:1:3+{IBAN}:COBADEFFXXX:::+{URN}+{}+DA-4711+20270115:M:1:15:20281215+N:20270601:20270901::12,5:EUR+J++J'\
          HKCSB:5:1+{IBAN}:COBADEFFXXX:::+{URN}+20270101+20271231++TD-4711'\
          HICSB:6:1:5+{IBAN}:COBADEFFXXX:::+{URN}+{}+TU-4711+J+N'\
-         HICDN:7:1:3+DA-4712+DA-4711'",
+         HICDN:7:1:3+DA-4712+DA-4711'\
+         HKCDE:8:1+{IBAN}:COBADEFFXXX:::+{URN}+{}+20270301:M:1:15:20280301'",
+        binary(&pain001()),
         binary(&pain001()),
         binary(&pain001())
     );
@@ -427,7 +429,9 @@ fn standing_orders_hide_account_ids_dates_and_pain() {
     }
     let out = traced(&msg, &p);
     let shifted = |d: &str| crate::mask::dates::shift_text(d, p.days());
-    for date in ["20270115", "20281215", "20270601", "20270901", "20271231"] {
+    for date in [
+        "20270115", "20281215", "20270601", "20270901", "20271231", "20270301", "20280301",
+    ] {
         assert!(!out.contains(date), "{date} moved: {out}");
         assert!(out.contains(&shifted(date)), "{date}: {out}");
     }
@@ -440,20 +444,27 @@ fn standing_orders_hide_account_ids_dates_and_pain() {
 }
 
 #[test]
-fn standing_order_changes_and_deletes_are_masked() {
+fn new_changed_and_deleted_orders_are_masked() {
     let msg = format!(
         "HKCDN:3:1+{IBAN}:COBADEFFXXX:::+{URN}+{}++DA-4711+20270115:M:1:15'\
          HKCDL:4:1+{IBAN}:COBADEFFXXX:::+{URN}+{}++DA-4711+20270115:M:1:15'\
          HKCSA:5:1+{IBAN}:COBADEFFXXX:::+{URN}+{}+TU-4711'\
          HKCSL:6:1+{IBAN}:COBADEFFXXX:::+++TU-4711'\
-         HICSA:7:1:5+TU-4712+TU-4711'",
+         HICSA:7:1:5+TU-4712+TU-4711'\
+         HKCSE:8:1+{IBAN}:COBADEFFXXX:::+{URN}+{}'\
+         HICSE:9:1:8+TU-4713'\
+         HKCDE:10:1+{IBAN}:COBADEFFXXX:::+{URN}+{}+20270115:M:1:15:20271215'\
+         HICDE:11:1:10+DA-4714'",
+        binary(&pain001()),
+        binary(&pain001()),
         binary(&pain001()),
         binary(&pain001()),
         binary(&pain001())
     );
     for out in [masked(&msg), traced(&msg, &ids())] {
         assert_hidden(&out, PAIN_SECRETS);
-        assert_hidden(&out, &[IBAN, "DA-4711", "TU-4711", "TU-4712"]);
+        assert_hidden(&out, &[IBAN, "DA-4711", "TU-4711", "TU-4712", "TU-4713"]);
+        assert_hidden(&out, &["DA-4714"]);
     }
 }
 

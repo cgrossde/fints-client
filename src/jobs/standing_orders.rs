@@ -1,5 +1,6 @@
-//! Listing standing orders (HKCDB 1) and scheduled transfers (HKCSB 1):
-//! docs/standing-orders-design.md 4.1 and 4.2.
+//! Listing standing orders (HKCDB 1) and scheduled transfers (HKCSB 1),
+//! and creating, changing and deleting them:
+//! docs/standing-orders-design.md section 4.
 
 use super::transfer::Stage;
 use super::*;
@@ -12,7 +13,10 @@ use crate::standing::{
     ExecutionDay, Interval, Listing, NextExecution, OrderSource, Payment, Schedule,
     ScheduledTransfer, StandingOrder, UnreadableOrder,
 };
-use crate::standing::{OrderChanged, OrderDeleted, ScheduledTransferEdit, StandingOrderEdit};
+use crate::standing::{
+    NewScheduledTransfer, NewStandingOrder, OrderChanged, OrderCreated, OrderDeleted,
+    ScheduledTransferEdit, StandingOrderEdit,
+};
 
 /// The standing orders of `account` (HKCDB), all touchdown pages. Orders
 /// that do not parse are in [`Listing::unreadable`].
@@ -50,6 +54,77 @@ pub async fn scheduled_transfers(
             touchdown: None,
             found: Vec::new(),
         })
+        .await?
+        .into_step()
+}
+
+/// Create a scheduled transfer (HKCSE 1, docs/standing-orders-design.md
+/// 4.6): `order.transfer`, run by the bank on `order.execution_date`.
+///
+/// Checks first ([`NewScheduledTransfer::check`] against the BPD and
+/// today's date; the debtor name falls back to the UPD holder) and sends
+/// nothing on an error; a bank without HKCSE is a
+/// [`FinTSError::VersionMismatch`]. It then runs as a
+/// [`transfer`](super::transfer()) does: with the payee check when HIVPPS
+/// lists HKCSE ([`Step::NeedVopConfirmation`], [`Step::VopPending`]), then
+/// the TAN. It ends in an [`OrderCreated`], a definite rejection
+/// ([`FinTSError::Bank`], e.g. `9210` on the date), or
+/// [`FinTSError::PaymentOutcomeUnknown`]: list the scheduled transfers
+/// before trying again. The library never resends.
+///
+/// A `3030` notice says the date is no business day and when the bank
+/// runs the order instead. A bank may leave a new order out of a listing
+/// in the same dialog; a missing order is no reason to send it again.
+///
+/// Not cancel-safe (see [`Dialog`]).
+pub async fn create_scheduled_transfer(
+    dialog: &mut Dialog,
+    order: &NewScheduledTransfer,
+) -> Result<Step<OrderCreated>> {
+    dialog.ready()?;
+    let ids = PainIds::generate(Timestamp::now(), &mut rand::rng());
+    let created = dialog.inner.now();
+    let today = created.date();
+    let job =
+        PaymentJob::prepare_scheduled_create(dialog.bank_params(), order, today, &ids, created)?;
+    dialog.inner.take_notices();
+    dialog
+        .run_payment(job, Vec::new(), Stage::First)
+        .await?
+        .into_step()
+}
+
+/// Create a standing order (HKCDE 1, docs/standing-orders-design.md
+/// 4.6): `order.transfer`, run by the bank on `order.schedule`.
+///
+/// Checks first ([`NewStandingOrder::check`] against the BPD and today's
+/// date; the debtor name falls back to the UPD holder) and sends nothing
+/// on an error; a bank without HKCDE is a
+/// [`FinTSError::VersionMismatch`]. It then runs as a
+/// [`transfer`](super::transfer()) does: with the payee check when HIVPPS
+/// lists HKCDE ([`Step::NeedVopConfirmation`], [`Step::VopPending`]), then
+/// the TAN. It ends in an [`OrderCreated`], a definite rejection
+/// ([`FinTSError::Bank`], e.g. `9210` "Turnus ist kein
+/// Ausführungsturnus"), or [`FinTSError::PaymentOutcomeUnknown`]: list the
+/// standing orders before trying again. The library never resends.
+///
+/// A bank may leave a new order out of a listing in the same dialog; a
+/// missing order is no reason to send it again.
+///
+/// Not cancel-safe (see [`Dialog`]).
+pub async fn create_standing_order(
+    dialog: &mut Dialog,
+    order: &NewStandingOrder,
+) -> Result<Step<OrderCreated>> {
+    dialog.ready()?;
+    let ids = PainIds::generate(Timestamp::now(), &mut rand::rng());
+    let created = dialog.inner.now();
+    let today = created.date();
+    let job =
+        PaymentJob::prepare_standing_create(dialog.bank_params(), order, today, &ids, created)?;
+    dialog.inner.take_notices();
+    dialog
+        .run_payment(job, Vec::new(), Stage::First)
         .await?
         .into_step()
 }

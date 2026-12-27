@@ -8,10 +8,10 @@ use jiff::civil::Date;
 
 use crate::codec::defs::common::{Kik1, Kti1, Ktv3};
 use crate::codec::defs::{
-    HkCaz1, HkCcs1, HkCdb1, HkCdl1, HkCdn1, HkCsa1, HkCsb1, HkCsl1, HkEnd1, HkIdn2, HkIps1, HkIpz1,
-    HkIpz2, HkKaz5, HkKaz6, HkKaz7, HkSal5, HkSal6, HkSal7, HkSal8, HkSyn3, HkTan5, HkTan6, HkTan7,
-    HkVpa1, HkVpp1, HkVvb3, HkWdu5, HkWpd5, HkWpd6, StandingOrderDetails3, SupportedCamtMessages1,
-    SupportedPainMessages1, SupportedPaymentStatusReports1,
+    HkCaz1, HkCcs1, HkCdb1, HkCde1, HkCdl1, HkCdn1, HkCsa1, HkCsb1, HkCse1, HkCsl1, HkEnd1, HkIdn2,
+    HkIps1, HkIpz1, HkIpz2, HkKaz5, HkKaz6, HkKaz7, HkSal5, HkSal6, HkSal7, HkSal8, HkSyn3, HkTan5,
+    HkTan6, HkTan7, HkVpa1, HkVpp1, HkVvb3, HkWdu5, HkWpd5, HkWpd6, StandingOrderDetails3,
+    SupportedCamtMessages1, SupportedPainMessages1, SupportedPaymentStatusReports1,
 };
 use crate::codec::{An, Bin, Code, Cur, Dat, Dig, Id, Jn, Num, RawSegment};
 use crate::error::{AddressingReason, FinTSError, Result};
@@ -586,6 +586,28 @@ pub(crate) fn hkcsb(
     }
 }
 
+/// HKCSE v1: create a scheduled transfer (Messages C.10.2.2.1). The
+/// execution date is the pain.001's `ReqdExctnDt`.
+pub(crate) fn hkcse(
+    number: u16,
+    version: u16,
+    account: &Account,
+    descriptor: &str,
+    pain: &[u8],
+) -> Result<RawSegment> {
+    match version {
+        1 => encode(
+            &HkCse1 {
+                account: kti(account, "HKCSE", version)?,
+                descriptor: verbatim::<An>(descriptor, "SEPA descriptor")?,
+                message: Bin(pain.to_vec()),
+            },
+            number,
+        ),
+        _ => Err(unbuildable("HKCSE", version)),
+    }
+}
+
 /// HKCSA v1: change a scheduled transfer (Messages C.10.2.2.2): the
 /// pain.001 of the order as it is to run, in the listed version, and the
 /// listed order ID.
@@ -637,7 +659,7 @@ pub(crate) fn hkcsl(
     }
 }
 
-/// "Dauerauftragdetails" for HKCDN and HKCDL: the first date as given
+/// "Dauerauftragdetails" for HKCDE, HKCDN and HKCDL: the first date as given
 /// (it may be a day the month lacks, as the bank listed it).
 fn details3(d: &OrderDetails) -> Result<StandingOrderDetails3> {
     Ok(StandingOrderDetails3 {
@@ -651,6 +673,30 @@ fn details3(d: &OrderDetails) -> Result<StandingOrderDetails3> {
             .map(|l| verbatim(l, "last execution"))
             .transpose()?,
     })
+}
+
+/// HKCDE v1: create a standing order (Messages C.10.2.3.1): the pain.001
+/// of one execution and the details, which carry the schedule.
+pub(crate) fn hkcde(
+    number: u16,
+    version: u16,
+    account: &Account,
+    descriptor: &str,
+    pain: &[u8],
+    details: &OrderDetails,
+) -> Result<RawSegment> {
+    match version {
+        1 => encode(
+            &HkCde1 {
+                account: kti(account, "HKCDE", version)?,
+                descriptor: verbatim::<An>(descriptor, "SEPA descriptor")?,
+                message: Bin(pain.to_vec()),
+                details: details3(details)?,
+            },
+            number,
+        ),
+        _ => Err(unbuildable("HKCDE", version)),
+    }
 }
 
 /// HKCDN v1: change a standing order (Messages C.10.2.3.2): the pain.001

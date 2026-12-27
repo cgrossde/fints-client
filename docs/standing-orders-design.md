@@ -1,6 +1,6 @@
 # Standing orders and scheduled transfers: design
 
-Built: listing (HKCDB, HKCSB, steps 1–5), changing and deleting scheduled transfers (HKCSA, HKCSL, step 6) and standing orders (HKCDN, HKCDL, step 7), with the live tooling for them (step 8; the DKB runs 3 to 5 are still to be run). Planned: creating (HKCDE, HKCSE) only sketched. This design builds on [payments-design.md](payments-design.md) (the pain.001 builder, the payee check, `PaymentJob`, `PaymentOutcomeUnknown`), [jobs-step-design.md](jobs-step-design.md) (`Step<T>`, touchdown paging inside the job, read-job TAN confirmation), [bpd-upd-design.md](bpd-upd-design.md) (`JobDetail`, accessors) and [version-negotiation-design.md](version-negotiation-design.md) (`Order`, `order_version`).
+Built: listing (HKCDB, HKCSB, steps 1–5), changing and deleting scheduled transfers (HKCSA, HKCSL, step 6) and standing orders (HKCDN, HKCDL, step 7), creating both (HKCSE, HKCDE, section 4.6), with the live tooling for them (step 8 and section 9; the create runs 6 and 7 are still to be run). This design builds on [payments-design.md](payments-design.md) (the pain.001 builder, the payee check, `PaymentJob`, `PaymentOutcomeUnknown`), [jobs-step-design.md](jobs-step-design.md) (`Step<T>`, touchdown paging inside the job, read-job TAN confirmation), [bpd-upd-design.md](bpd-upd-design.md) (`JobDetail`, accessors) and [version-negotiation-design.md](version-negotiation-design.md) (`Order`, `order_version`).
 
 **Sources.** "Messages" is `FinTS_3.0_Messages_Geschaeftsvorfaelle_2022-04-15`: C.10.2.2 (scheduled SEPA transfers: C.10.2.2.1 HKCSE, C.10.2.2.2 HKCSA, C.10.2.2.3 HKCSB v1 and v2, C.10.2.2.4 HKCSL), C.10.2.3 (SEPA standing orders: C.10.2.3.1 HKCDE, C.10.2.3.2 HKCDN, C.10.2.3.4 HKCDB, C.10.2.3.6 HKCDL), D (data dictionary: "Dauerauftragdetails" v3, "Aussetzung" v3, "Parameter SEPA-Dauerauftrag ändern/löschen/einrichten/-bestand", "Parameter terminierte SEPA-Überweisung ändern/einreichen", "Parameter Bestand terminierter SEPA-Überweisungen" v1/v2, "Parameter Löschung terminierter SEPA-Überweisungen", "Ausführungstag", "Ausführungstage pro Monat/Woche", "Turnus", "Turnus in Monaten/Wochen", "Minimale Vorlaufzeit", "Erstmals/Letztmals ausführen am", "Auftrag änderbar/löschbar"). "VoP" is `FinTS_3.0_Messages_Geschaeftsvorfaelle_VOP_1.02_2026_10_19`, C.10.7.1.1 (HIVPPS lists the orders that need the payee check).
 
@@ -129,9 +129,10 @@ The BPD values are bank-wide, so they join `Capabilities` once, not per account:
 pub struct Capabilities {
     pub accounts: Vec<AccountCapabilities>,
     pub standing_orders: Option<StandingOrderRules>,       // None without HICDBS
-    pub scheduled_transfers: Option<ScheduledTransferRules>, // None without HICSBS
+    pub scheduled_transfers: Option<ScheduledTransferRules>, // None without HICSBS and HICSES
 }
 pub struct StandingOrderRules {
+    pub create: Option<StandingOrderCreateRules>,          // HICDES; None: not offered. As the change rules without `fields`
     pub change: Option<StandingOrderChangeRules>,          // HICDNS; None: not offered
     pub delete: Option<DeleteRules>,                       // HICDLS
 }
@@ -149,6 +150,7 @@ pub struct ChangeableFields {
 }
 pub struct DeleteRules { pub lead_days: Option<LeadDays> }  // HICDLS has one; HICSLS none
 pub struct ScheduledTransferRules {
+    pub create: Option<LeadDays>,                          // HICSES
     pub change: Option<LeadDays>,                          // HICSAS
     pub delete: bool,                                      // HICSLS offered
 }
@@ -201,15 +203,42 @@ The change is a payment order with the transfer's flow (payments-design §3): me
 
 Messages C.10.2.2.2 and C.10.2.3.2 allow a change by deleting the order and submitting it again when the bank offers no change, or when a field is not changeable. **Not built.** Both banks offer HKCSA and HKCDN, so the fallback would serve no recorded bank. It costs two TANs and two payee checks, and it is not atomic: if the resubmit fails, the order is gone. When HKCDE/HKCSE exist (section 4.6) the app can compose it, with the user told that it happens in two steps; that is a product decision, not a library one. The one place it would matter soon is DKB, where the payee of a standing order cannot be changed.
 
-### 4.6 Creating (HKCDE 1, HKCSE 1): later
+### 4.6 Creating (HKCSE 1, HKCDE 1)
 
-Both are a `Transfer` with a schedule: HKCSE is HKCCS with `ReqdExctnDt` = the date and HICSES lead times, HKCDE adds "Dauerauftragdetails" and HICDES rules (lead, months, days). Both are in HIVPPS at both banks. With 4.3 built, each is a `PaymentKind` variant, an input type (`Transfer` plus `execution_date`, or plus `Schedule`) and a check against HICSES/HICDES; HICSE/HICDE return the order ID. The builder already chooses the descriptor from HISPAS.
+`jobs::create_scheduled_transfer(dialog, &NewScheduledTransfer)` and `jobs::create_standing_order(dialog, &NewStandingOrder)`, both `-> Result<Step<OrderCreated>>`. Both ran at DKB on 2026-12-27 ([banks/dkb.md](banks/dkb.md)).
+
+```rust
+pub struct NewScheduledTransfer { pub transfer: Transfer, pub execution_date: Date }
+impl NewScheduledTransfer {
+    pub fn check(&self, rules: &ScheduledTransferRules, today: Date, upd_holder: Option<&str>)
+        -> Result<CheckedTransfer, InvalidTransfer>;
+}
+pub struct NewStandingOrder { pub transfer: Transfer, pub schedule: Schedule }
+impl NewStandingOrder {
+    pub fn check(&self, rules: &StandingOrderRules, today: Date, upd_holder: Option<&str>)
+        -> Result<CheckedTransfer, InvalidTransfer>;
+}
+pub struct OrderCreated {
+    pub order_id: Option<String>,        // HICSE / HICDE "Auftragsidentifikation", optional in the spec
+    pub end_to_end_id: String,           // as sent: finds the order in a listing
+    pub status: OrderStatus,
+    pub payee_check: Option<VopResult>,
+}
+```
+
+- **Check before contact.** A bank without the job is `VersionMismatch` from the job (`NotOffered` from `check`). `Instant::Require` is refused (`Instant: NotOffered`; `Prefer` goes out as a standard transfer), then `Transfer::check`.
+  - Scheduled transfer: the date in today + min ..= today + max of `ScheduledTransferRules::create` (`ExecutionDate: OutsideLeadTime`). Business days are the bank's: 3030 is a notice.
+  - Standing order, against `StandingOrderRules::create` (HICDES): the day fits the unit (`Schedule: OffSchedule`), interval and day are in the lists (`Schedule: NotOffered`), `first` is an execution day (`FirstExecution: OffSchedule`) within the lead time (`OutsideLeadTime`), `last` is not before `first` (`LastExecution: OffSchedule`). These are the rules `StandingOrderEdit::check` applies to what a change touches. HICDES "Maximale Anzahl Verwendungszweckzeilen" is not checked (Messages D says not to).
+- **Segments.** HKCSE is KTI, descriptor, pain.001; `ReqdExctnDt` is the date. HKCDE adds "Dauerauftragdetails" (Messages C.10.2.3.1, mandatory); its pain.001 carries 1999-01-01, as for HKCDN.
+- **Order.** `HKVPP + order + HKTAN:4`, then as HKCCS (payments-design §3). The pain.001 version is chosen from HISPAS by `descriptor_for`.
+- **Answer.** 0010/0020 ends the job. No HICSE/HICDE, an empty one or an unreadable one gives `order_id: None`: the spec then has the client fetch the listing. Never resent; an unclear outcome is `PaymentOutcomeUnknown`, a cancel at the TAN `Cancelled::OrderSubmitted`.
+- **Paused.** `AnyResume::OrderCreate(Resume<OrderCreated>)` for both kinds.
 
 ## 5. pain.001
 
 - **Versions.** 001.001.09 and 001.003.03, the builder's two. HKCDB/HKCSB announce only those, so the bank answers in one of them. A listed order in another version (the bank ignored the announcement) goes to `unreadable`.
 - **Reader** (`src/formats/pain001.rs`, crate-private `read(descriptor, bytes) -> Result<ListedPain, FinTSError::Pain001>`): by element name inside the version's namespace; exactly one `PmtInf` with one `CdtTrfTxInf` (else an error: a standing order is a single transfer). Read: `Dbtr/Nm` (the debtor name the change pain.001 repeats; the UPD holder when it is empty), `DbtrAcct/Id/IBAN` (compared with the account; a mismatch is logged, not fatal), `ReqdExctnDt` (`<Dt>` in .09, plain in 003.03), `PmtId/EndToEndId` (NOTPROVIDED → `None`), `Amt/InstdAmt` (`Ccy` must be EUR), `CdtrAgt` BIC (`BICFI` / `BIC`), `Cdtr/Nm`, `CdtrAcct/Id/IBAN`, `RmtInf/Ustrd` (several are joined with nothing; a structured `Strd` is kept as its text and marked, so the order is not sent again). `ReqdExctnDt` is read as `Dt` or as the date part of `DtTm`. Bank data is not checked against the SEPA charset: a listed name with characters the builder rejects is shown as is and must be cleaned before a change (`check` says which field).
-- **Builder.** `Pain001Input` gains `execution_date: Option<Date>`; `None` keeps `EXECUTION_DATE` (1999-01-01) for HKCCS, HKIPZ and HKCDN; HKCSA and HKCSL send the date. A bank that rejects 1999-01-01 in HKCDN (9150/9210) gets the next execution date through a profile field, not a branch.
+- **Builder.** `Pain001Input` gains `execution_date: Option<Date>`; `None` keeps `EXECUTION_DATE` (1999-01-01) for HKCCS, HKIPZ and HKCDN; HKCSE, HKCSA and HKCSL send the date. A bank that rejects 1999-01-01 in HKCDN (9150/9210) gets the next execution date through a profile field, not a branch.
 - **Tests.** Golden files for the reader in both versions (synthetic, `tests/fixtures/pain/`), including a bank-shaped standing order and a scheduled transfer; build-then-read round trips; the descriptor choice per recorded BPD.
 
 ## 6. Codec, BPD, masking
@@ -221,16 +250,18 @@ New `#[derive(Segment)]` structs with wire-string tests, the parameter strings t
 | HKCDB 1 | KTI, pain descriptors DEG, order ID `an..99`, max entries `num..4`, touchdown `an..35` | Messages C.10.2.3.4 |
 | HICDB 1 | KTI, descriptor, pain `bin`, order ID, Dauerauftragdetails v3, Aussetzung v3, änderbar, aussetzbar, löschbar `jn` | C.10.2.3.4, D |
 | HICDBS 1 | common head + count input `jn` | D |
+| HKCDE 1 / HICDE 1 / HICDES 1 | KTI, descriptor, pain, details / order ID (optional) / purpose lines, lead min/max, months, month days, weeks, week days | C.10.2.3.1, D |
 | HKCDN 1 / HICDN 1 / HICDNS 1 | KTI, descriptor, pain, execution date, order ID, details / order ID, old order ID / scheduled changes, lead min/max, nine `jn`, months `dig..24`, month days `dig..64`, weeks `dig..104`, week days `dig..7` | C.10.2.3.2, D |
 | HKCDL 1 / HICDLS 1 | KTI, descriptor, pain, execution date, order ID, details / lead min/max, scheduled `jn`, data required `jn` | C.10.2.3.6, D |
 | HKCSB 1 / HICSB 1 / HICSBS 1 | KTI, descriptors, from, to, max entries, touchdown / KTI, descriptor, pain, order ID, löschbar, änderbar / count input, period `jn` | C.10.2.2.3.1, D |
+| HKCSE 1 / HICSE 1 / HICSES 1 | KTI, descriptor, pain / order ID (optional) / lead min/max | C.10.2.2.1, D |
 | HKCSA 1 / HICSA 1 / HICSAS 1 | KTI, descriptor, pain, order ID / order ID, old order ID / lead min/max | C.10.2.2.2, D |
 | HKCSL 1 / HICSLS 1 | KTI, descriptor, pain, order ID / data required `jn` | C.10.2.2.4, D |
 | Dauerauftragdetails 3 (DEG) | first `dat`, unit `M`/`W`, interval `num..2`, day `num..2`, last `dat` | D |
 | Aussetzung 3 (DEG) | yearly `jn`, from, until, count, amount | D (read only to set `suspended`) |
 
-- **BPD.** `JobDetail::{StandingOrderList, StandingOrderChange, StandingOrderDelete, ScheduledList, ScheduledChange, ScheduledDelete}`; accessors `Bpd::standing_order_rules()`, `Bpd::scheduled_transfer_rules()` build the section 3 types. `Order` gains `StandingOrders`, `ChangeStandingOrder`, `DeleteStandingOrder`, `ScheduledTransfers`, `ChangeScheduledTransfer`, `DeleteScheduledTransfer`. HICDES, HICSES and HICDUS stay header-only until creating is built.
-- **Masking** (`src/mask.rs`, `src/mask/shape.rs`) before any live run, or the recorder asks about unknown segments: KTI in field 1 of every new segment; order IDs pseudonymised (`ORDER`, as for HIIPZ); the pain.001 field shaped as `Format::Pain` (HICDB/HICSB/HKCDN/HKCSA/HKCDL/HKCSL field 3); the dates of Dauerauftragdetails as `DATE`; the Aussetzung amount masked; HKCSB from/to as `DATE`. Tests in `src/mask/tests.rs` as for HKCCS.
+- **BPD.** `JobDetail::{StandingOrderList, StandingOrderCreate, StandingOrderChange, StandingOrderDelete, ScheduledList, ScheduledCreate, ScheduledChange, ScheduledDelete}`; accessors `Bpd::standing_order_rules()`, `Bpd::scheduled_transfer_rules()` build the section 3 types. `Order` gains `StandingOrders`, `CreateStanding`, `ChangeStandingOrder`, `DeleteStandingOrder`, `ScheduledTransfers`, `CreateScheduledTransfer`, `ChangeScheduledTransfer`, `DeleteScheduledTransfer`. HICDUS stays header-only.
+- **Masking** (`src/mask.rs`, `src/mask/shape.rs`) before any live run, or the recorder asks about unknown segments: KTI in field 1 of every new segment; order IDs pseudonymised (`ORDER`, as for HIIPZ); the pain.001 field shaped as `Format::Pain` (HICDB/HICSB/HKCDE/HKCDN/HKCSE/HKCSA/HKCDL/HKCSL field 3); the dates of Dauerauftragdetails as `DATE`; the Aussetzung amount masked; HKCSB from/to as `DATE`. Tests in `src/mask/tests.rs` as for HKCCS.
 
 ## 7. Return codes
 
@@ -242,6 +273,7 @@ From Messages (examples per segment), mapped to existing `Kind`s where possible:
 
 - HKCDB/HKCSB: checks the descriptors (announced version must be in the BPD), pages, TAN by HIPINS (DKB `J`, comdirect `N`), 3010 when empty.
 - HKCDN/HKCSA: through `engine/payments.rs` (VoP when listed, same strict message shapes); checks order ID known (9210), changed fields allowed by HICDNS (9210/9010), interval and day in the BPD (9210), lead times (9210), the listed descriptor (else violation), `ReqdExctnDt` rule; applies the change and gives a new order ID with the switch. Built for HKCDN: the nine HICDNS flags are read from the profile's raw parameter (a changed field it does not allow is 9210 "Wert nicht änderbar"), a changed interval or day outside its lists 9210 "Turnus ist kein Ausführungsturnus"; the change (payment and details) is recorded and applied to later HKCDB listings.
+- HKCSE, HKCDE: through `engine/payments.rs` as HKCCS, a descriptor from HISPAS; HKCSE is 9210 without a real `ReqdExctnDt`, HKCDE 9150 with one (its schedule is not checked against HICDES); recorded with the payments and listed by later HKCSB or HKCDB. `no_order_id_on_create` leaves HICSE or HICDE empty, `created_listed_later` lists the order only from the next dialog on.
 - HKCDL/HKCSL: order ID known (9210), data present when required and matching the stored order (else 9010); removes the order. Built for HKCSA and HKCSL: changes and deletes are recorded with the payments (`BankHandle::payments()`, `order` `HKCSA`/`HKCSL`) and applied to later HKCSB listings; an unknown order ID is 9210, HKCSA without a real `ReqdExctnDt` 9210, HKCSL order data that does not match the stored order 9010; `new_order_id_on_change` gives `<old>-1` and names both IDs in HICSA. The test bank has no clock, so it checks no lead time (the library does). HKCDL likewise: an unknown order ID is 9210, details or order data (when HICDLS asks for it) that do not match the stored order 9010. `list_only_some` and `reject_stale` are not built.
 
 Tests (`tests/standing_orders_test.rs`): list at both profiles (comdirect without TAN, DKB with a decoupled TAN, freeze/thaw at the TAN), paging with a TAN on page 2, 3010, an unreadable order next to good ones, 3041 as a notice; next-date computation (unit tests over months, weeks, ultimo, February, `last` passed); change amount at DKB (payee field refused before sending), change everything at comdirect, close match on a changed payee → `NeedVopConfirmation`, change with a new order ID, stale order 9010; delete both kinds, delete with data required (comdirect HKCSL), cut wire after the delete → `OrderOutcomeUnknown` and at most one deletion; capabilities and rules from both recorded BPDs.
@@ -263,6 +295,15 @@ Runs 3 to 5 are at DKB: comdirect refuses the listing on its clearing account (9
 5. **Delete** both test orders with `--delete`, then list again to see them gone.
 
 Runs 3 to 5 ran on 2026-12-01: all four orders went through, and the results are in section 11 and [banks/dkb.md](banks/dkb.md). Run 3's trace was overwritten by run 4's: a run then wrote one fixed name per bank. Its summary was recorded, and runs now name their trace with the time.
+
+**Creating.** `--standing-orders --create` logs in, asks for one account, lists its orders, asks for the kind, payee (name, IBAN, optional BIC), amount (default 1.00, above it only with `FINTS_ALLOW_AMOUNT`), purpose (default "Test") and dates (proposed 14 days ahead, within the bank's lead time; a standing order monthly unless another offered interval is picked, never on the 31st, last execution optional), shows the order and sends it only after `[y/N]`. One run creates exactly one order. It then lists the account again at once in the same dialog, and again each time Enter is pressed (`q` finishes); a failed listing ends the loop and names the plain listing command, with no reconnect. The facts block gives, without personal data: kind, days ahead, interval, whether a last date is set, status, codes, whether an order ID came back, payee check outcome, whether a TAN was needed, and per listing the seconds since creating, whether the order was found (by order ID, else end-to-end ID), whether amount, purpose, date and schedule are as sent and whether the listed order ID is the one returned. The trace is `<bank>-<BLZ>-<time>.standing-create.trace.json`, not replayed. `--dry-run --standing-orders --create` rehearses it. **The order is real and is executed on its date unless deleted**; the run ends with the delete command, also when the outcome is unknown.
+
+Runs 6 and 7 ran on 2026-12-27: both orders were created, listed after about a minute and deleted the same day; the results are in section 11 and [banks/dkb.md](banks/dkb.md). They are at DKB, each command its own run, in this order. The payee is your own account at another bank.
+
+6. **Scheduled transfer:** `scripts/try-bank.sh 12030000 --standing-orders --create` (choose "scheduled transfer"). Keep listing until the order shows. Then `scripts/try-bank.sh 12030000 --standing-orders --delete` and pick that `T` order.
+7. **Standing order:** `scripts/try-bank.sh 12030000 --standing-orders --create` (choose "standing order"; the run used every two months with a last date). Then `scripts/try-bank.sh 12030000 --standing-orders --delete` and pick that `S` order.
+
+A bank may refuse to delete an order made the same day (9210, "erst am Folgetag"): then run the delete the next day, well before the order's date.
 
 Each run is then summarised with `cargo run -q --features trace --example trace_summary -- <trace>` and, for listings, replayed by `REPLAY_LOCAL=1 cargo test -q --test replay_test`. A listing trace with the orders masked may become a committed replay fixture after `trace_remask` (adding-a-bank.md, "Making the bank a regression test").
 
@@ -319,3 +360,4 @@ Still open (steps 6 to 8):
 14. Whether a delete answered 0010 ("zur Löschung vorgemerkt") leaves the order in the next listing, and a second change or delete then gets 9010 "bereits zur Löschung vorgemerkt". Such a 9010 would then mean "already being deleted", not a failure (with question 8).
 15. Whether a bank lists a standing order with a structured purpose (`Strd`, an RF creditor reference). None is known; such an order is refused for change and for a delete with order data (`StructuredPurpose`). Keeping the `Strd` as listed would make it changeable.
 16. Whether a bank refuses a first date off the schedule with 9210, or applies it as a lower bound (the first execution day on or after it). The library refuses it before sending, as the spec reads; a bank that takes it as a lower bound would allow a looser check.
+17. Creating. **Answered for DKB (2026-12-27):** HICSE names an order ID, but the listing has a different one; HKCDE got none; the listing carries the end-to-end ID for both kinds. A new order is missing from listings in the same dialog for about a minute. Payee check and TAN run as for a transfer. A weekend date is taken without 3030 or 9210: the scheduled transfer moved to the Monday, the standing order kept its first date. A delete on the same day is taken. Open: comdirect, and other banks.

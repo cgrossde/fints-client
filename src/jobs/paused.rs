@@ -22,7 +22,7 @@ use crate::session::{format_tag, stars, wire_segments};
 
 /// The `format` tag of a stored [`PausedDialog`]. Bumped on any change to
 /// its shape; no other version is read.
-pub const PAUSED_DIALOG_FORMAT: &str = "fints-client-paused/5";
+pub const PAUSED_DIALOG_FORMAT: &str = "fints-client-paused/6";
 
 format_tag!(
     /// The format tag of [`PausedDialog`] ([`PAUSED_DIALOG_FORMAT`]).
@@ -124,6 +124,8 @@ pub enum AnyResume {
     InstantStatus(Resume<InstantStatus>),
     StandingOrders(Resume<Listing<StandingOrder>>),
     ScheduledTransfers(Resume<Listing<ScheduledTransfer>>),
+    /// A new scheduled transfer.
+    OrderCreate(Resume<OrderCreated>),
     /// A change of a listed order.
     OrderChange(Resume<OrderChanged>),
     /// A delete of a listed order.
@@ -142,6 +144,7 @@ pub enum ResumeKind {
     InstantStatus,
     StandingOrders,
     ScheduledTransfers,
+    OrderCreate,
     OrderChange,
     OrderDelete,
 }
@@ -160,6 +163,7 @@ impl AnyResume {
             Self::InstantStatus(_) => ResumeKind::InstantStatus,
             Self::StandingOrders(_) => ResumeKind::StandingOrders,
             Self::ScheduledTransfers(_) => ResumeKind::ScheduledTransfers,
+            Self::OrderCreate(_) => ResumeKind::OrderCreate,
             Self::OrderChange(_) => ResumeKind::OrderChange,
             Self::OrderDelete(_) => ResumeKind::OrderDelete,
         }
@@ -182,6 +186,7 @@ impl AnyResume {
             Job::InstantStatus => Self::InstantStatus(ticket(pending)),
             Job::StandingOrders => Self::StandingOrders(ticket(pending)),
             Job::ScheduledTransfers => Self::ScheduledTransfers(ticket(pending)),
+            Job::OrderCreate => Self::OrderCreate(ticket(pending)),
             Job::OrderChange => Self::OrderChange(ticket(pending)),
             Job::OrderDelete => Self::OrderDelete(ticket(pending)),
         }
@@ -406,7 +411,7 @@ mod tests {
     fn round_trips_through_json_with_a_dialog_only_upd() {
         let paused = sample(None);
         let json = paused.to_json().unwrap();
-        assert!(json.contains("\"format\":\"fints-client-paused/5\""));
+        assert!(json.contains("\"format\":\"fints-client-paused/6\""));
         let back = PausedDialog::from_json(&json).unwrap();
         assert_eq!(back.to_json().unwrap(), json);
         let p = back.params.to_params();
@@ -420,8 +425,8 @@ mod tests {
     fn other_formats_and_unknown_fields_are_rejected() {
         let json = sample(None).to_json().unwrap();
         for other in [
-            "fints-client-paused/4",
-            "fints-client-paused/6",
+            "fints-client-paused/5",
+            "fints-client-paused/7",
             "fints-client-session/1",
         ] {
             match PausedDialog::from_json(&json.replace(PAUSED_DIALOG_FORMAT, other)) {

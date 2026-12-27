@@ -83,6 +83,8 @@ struct DialogState {
     touchdowns: HashSet<String>,
     /// The payment order being checked or executed in this dialog.
     payment: Option<payments::PaymentCase>,
+    /// How many payments the bank had carried out when the dialog opened.
+    done_at_open: usize,
 }
 
 #[derive(Debug, Clone)]
@@ -462,6 +464,7 @@ impl State {
             pending: None,
             touchdowns: HashSet::new(),
             payment: None,
+            done_at_open: self.payments.len(),
         };
 
         let bank_code = idn.bank.bank_code.as_ref().map(An::as_str);
@@ -647,7 +650,8 @@ impl State {
 
         let tan = hktan(req);
         if [
-            "HKVPP", "HKVPA", "HKCCS", "HKIPZ", "HKIPS", "HKCSA", "HKCSL", "HKCDN", "HKCDL",
+            "HKVPP", "HKVPA", "HKCCS", "HKIPZ", "HKIPS", "HKCSE", "HKCSA", "HKCSL", "HKCDE",
+            "HKCDN", "HKCDL",
         ]
         .iter()
         .any(|c| req.has(c))

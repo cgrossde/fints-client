@@ -145,6 +145,12 @@ pub(crate) enum Segment {
         descriptors: Vec<String>,
         touchdown: Option<TouchdownPoint>,
     },
+    /// HKCSE: create a scheduled transfer, the pain.001 bytes as built.
+    ScheduledCreate {
+        account: Account,
+        descriptor: String,
+        pain: Vec<u8>,
+    },
     /// HKCSA: change a scheduled transfer, the pain.001 bytes as built.
     ScheduledChange {
         account: Account,
@@ -158,6 +164,13 @@ pub(crate) enum Segment {
         account: Account,
         data: Option<(String, Vec<u8>)>,
         order_id: String,
+    },
+    /// HKCDE: create a standing order, the pain.001 bytes as built.
+    StandingCreate {
+        account: Account,
+        descriptor: String,
+        pain: Vec<u8>,
+        details: crate::standing::OrderDetails,
     },
     /// HKCDN: change a standing order, the pain.001 bytes as built.
     StandingChange {
@@ -358,6 +371,14 @@ impl Segment {
                     td(touchdown),
                 )
             }
+            Segment::ScheduledCreate {
+                account,
+                descriptor,
+                pain,
+            } => {
+                let version = params.order_version(Order::CreateScheduledTransfer)?;
+                request::hkcse(number, version, &with_flag(account), descriptor, pain)
+            }
             Segment::ScheduledChange {
                 account,
                 descriptor,
@@ -386,6 +407,22 @@ impl Segment {
                     &with_flag(account),
                     data.as_ref().map(|(d, p)| (d.as_str(), p.as_slice())),
                     order_id,
+                )
+            }
+            Segment::StandingCreate {
+                account,
+                descriptor,
+                pain,
+                details,
+            } => {
+                let version = params.order_version(Order::CreateStanding)?;
+                request::hkcde(
+                    number,
+                    version,
+                    &with_flag(account),
+                    descriptor,
+                    pain,
+                    details,
                 )
             }
             Segment::StandingChange {

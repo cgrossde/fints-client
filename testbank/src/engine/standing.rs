@@ -1,8 +1,8 @@
 //! Standing orders and scheduled transfers in the test bank: the listings
 //! HKCDB 1 and HKCSB 1 (Messages C.10.2.3.4, C.10.2.2.3), answered from
 //! [`StandingModel`](crate::model::StandingModel), with touchdown paging.
-//! A scheduled transfer's changes and deletes (HKCSA, HKCSL, carried out
-//! in `payments`) are applied to the listing.
+//! New orders (HKCSE, HKCDE) and the changes and deletes of listed
+//! orders, carried out in `payments`, are applied to the listing.
 
 use fints_client::codec::defs::{
     HiCdb1, HiCsb1, HkCdb1, HkCsb1, StandingOrderDetails3, SupportedPainMessages1,
@@ -30,10 +30,10 @@ pub(super) fn parameters(s: &StandingModel) -> Vec<Reply> {
 }
 
 /// A scheduled transfer as the bank holds it now: as listed, with the
-/// changes and deletes carried out since.
+/// changes and deletes carried out since; or as created since.
 #[derive(Debug, Clone)]
 pub(super) struct CurrentScheduled {
-    pub account: &'static str,
+    pub account: String,
     pub order_id: Option<String>,
     pub payee_name: String,
     pub payee_iban: String,
@@ -47,7 +47,7 @@ pub(super) struct CurrentScheduled {
 impl CurrentScheduled {
     fn of(o: &ListedScheduledTransfer) -> Self {
         Self {
-            account: o.account,
+            account: o.account.into(),
             order_id: o.order_id.map(str::to_string),
             payee_name: o.payee_name.into(),
             payee_iban: o.payee_iban.clone(),
@@ -64,7 +64,7 @@ impl CurrentScheduled {
 /// and deletes carried out since.
 #[derive(Debug, Clone)]
 pub(super) struct CurrentStanding {
-    pub account: &'static str,
+    pub account: String,
     pub order_id: Option<String>,
     pub payee_name: String,
     pub payee_iban: String,
@@ -84,7 +84,7 @@ pub(super) struct CurrentStanding {
 impl CurrentStanding {
     fn of(o: &ListedStandingOrder) -> Self {
         Self {
-            account: o.account,
+            account: o.account.into(),
             order_id: o.order_id.map(str::to_string),
             payee_name: o.payee_name.into(),
             payee_iban: o.payee_iban.clone(),
@@ -112,11 +112,15 @@ impl CurrentStanding {
     }
 }
 
-/// The standing orders of the model with `done` applied in order. A
+/// The standing orders of the model with `done` applied in order. A new or
 /// changed order's sent first date is its first; at a bank that lists the
 /// next execution in that element ([`StandingModel::first_is_next`]) it is
 /// also the next.
-pub(super) fn current_standing(s: &StandingModel, done: &[Payment]) -> Vec<CurrentStanding> {
+pub(super) fn current_standing(
+    m: &BankModel,
+    s: &StandingModel,
+    done: &[Payment],
+) -> Vec<CurrentStanding> {
     let mut orders: Vec<CurrentStanding> = s.standing.iter().map(CurrentStanding::of).collect();
     for d in done {
         let Some(id) = d.order_id.as_deref() else {
@@ -126,6 +130,7 @@ pub(super) fn current_standing(s: &StandingModel, done: &[Payment]) -> Vec<Curre
             .iter()
             .position(|o| o.order_id.as_deref() == Some(id));
         match (d.order, at) {
+            ("HKCDE", _) => orders.extend(created_standing(m, d)),
             ("HKCDL", Some(i)) => {
                 orders.remove(i);
             }
@@ -156,7 +161,11 @@ pub(super) fn current_standing(s: &StandingModel, done: &[Payment]) -> Vec<Curre
 }
 
 /// The scheduled transfers of the model with `done` applied in order.
-pub(super) fn current_scheduled(s: &StandingModel, done: &[Payment]) -> Vec<CurrentScheduled> {
+pub(super) fn current_scheduled(
+    m: &BankModel,
+    s: &StandingModel,
+    done: &[Payment],
+) -> Vec<CurrentScheduled> {
     let mut orders: Vec<CurrentScheduled> = s.scheduled.iter().map(CurrentScheduled::of).collect();
     for d in done {
         let Some(id) = d.order_id.as_deref() else {
@@ -166,6 +175,7 @@ pub(super) fn current_scheduled(s: &StandingModel, done: &[Payment]) -> Vec<Curr
             .iter()
             .position(|o| o.order_id.as_deref() == Some(id));
         match (d.order, at) {
+            ("HKCSE", _) => orders.extend(created(m, d)),
             ("HKCSL", Some(i)) => {
                 orders.remove(i);
             }
@@ -188,8 +198,53 @@ pub(super) fn current_scheduled(s: &StandingModel, done: &[Payment]) -> Vec<Curr
     orders
 }
 
-/// HKCDB or HKCSB on account `a`; `done` holds the changes and deletes
-/// carried out so far.
+/// The standing order an HKCDE created, without flags.
+fn created_standing(m: &BankModel, d: &Payment) -> Option<CurrentStanding> {
+    let account = m
+        .accounts
+        .iter()
+        .find(|a| a.iban.as_ref() == Some(&d.debtor_iban))?;
+    let sent = d.details.as_ref()?;
+    Some(CurrentStanding {
+        account: account.number.clone(),
+        order_id: d.order_id.clone(),
+        payee_name: d.payee_name.clone(),
+        payee_iban: d.payee_iban.clone(),
+        amount: d.amount.to_string(),
+        purpose: d.purpose.clone(),
+        first: sent.first,
+        unit: sent.unit.clone(),
+        interval: sent.interval,
+        day: sent.day,
+        last: sent.last,
+        next: sent.first,
+        changeable: None,
+        deletable: None,
+        unreadable: false,
+    })
+}
+
+/// The scheduled transfer an HKCSE created, without flags.
+fn created(m: &BankModel, d: &Payment) -> Option<CurrentScheduled> {
+    let account = m
+        .accounts
+        .iter()
+        .find(|a| a.iban.as_ref() == Some(&d.debtor_iban))?;
+    Some(CurrentScheduled {
+        account: account.number.clone(),
+        order_id: d.order_id.clone(),
+        payee_name: d.payee_name.clone(),
+        payee_iban: d.payee_iban.clone(),
+        amount: d.amount.to_string(),
+        purpose: d.purpose.clone(),
+        date: d.execution_date?,
+        changeable: None,
+        deletable: None,
+    })
+}
+
+/// HKCDB or HKCSB on account `a`; `done` holds the new orders, changes and
+/// deletes carried out so far.
 pub(super) fn list(
     m: &BankModel,
     dialog: &mut DialogState,
@@ -222,13 +277,23 @@ pub(super) fn list(
     if !formats.descriptors.iter().any(|d| d.as_str() == s.pain) {
         return Ok(Answer::error("9210", "pain-Version nicht unterstützt"));
     }
+    // Orders created in this dialog, when the bank lists them later.
+    let hidden = |i: usize, d: &Payment| {
+        s.created_listed_later && matches!(d.order, "HKCSE" | "HKCDE") && i >= dialog.done_at_open
+    };
+    let done: Vec<Payment> = done
+        .iter()
+        .enumerate()
+        .filter(|(i, d)| !hidden(*i, d))
+        .map(|(_, d)| d.clone())
+        .collect();
     let replies: Vec<Reply> = match job {
-        "HKCDB" => current_standing(s, done)
+        "HKCDB" => current_standing(m, s, &done)
             .iter()
             .filter(|o| o.account == a.number)
             .map(|o| standing_order(m, s, a, o))
             .collect(),
-        _ => current_scheduled(s, done)
+        _ => current_scheduled(m, s, &done)
             .iter()
             .filter(|o| o.account == a.number)
             .map(|o| scheduled_transfer(m, s, a, o))

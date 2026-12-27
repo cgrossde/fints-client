@@ -30,7 +30,8 @@ use crate::segments::Order;
 use crate::segments::read::{self, ParamsHeader};
 use crate::standing::{
     self, DeleteRules, LeadDays, OrderListParams, ScheduledDeleteParams, ScheduledTransferRules,
-    StandingOrderChangeRules, StandingOrderDeleteParams, StandingOrderRules,
+    StandingOrderChangeRules, StandingOrderCreateRules, StandingOrderDeleteParams,
+    StandingOrderRules,
 };
 use crate::types::{
     AccountClass, AccountKey, Bic, Blz, Currency, Iban, SegmentType, SepaAccount, TanMethod,
@@ -299,12 +300,16 @@ pub enum JobDetail {
     Vop(VopParams),
     /// HICDBS 1.
     StandingOrderList(OrderListParams),
+    /// HICDES 1.
+    StandingOrderCreate(StandingOrderCreateRules),
     /// HICDNS 1.
     StandingOrderChange(StandingOrderChangeRules),
     /// HICDLS 1.
     StandingOrderDelete(StandingOrderDeleteParams),
     /// HICSBS 1.
     ScheduledList(OrderListParams),
+    /// HICSES 1: the window for a new transfer's execution date.
+    ScheduledCreate(LeadDays),
     /// HICSAS 1: the window for a changed execution date.
     ScheduledChange(LeadDays),
     /// HICSLS 1.
@@ -791,6 +796,10 @@ impl Bpd {
                 });
                 job_version(head!(s), detail)
             }
+            T::HiCdes1(s) => {
+                let detail = D::StandingOrderCreate(standing::create_rules(&s.parameters));
+                job_version(head!(s), detail)
+            }
             T::HiCdns1(s) => {
                 let detail = D::StandingOrderChange(standing::change_rules(&s.parameters));
                 job_version(head!(s), detail)
@@ -804,6 +813,10 @@ impl Bpd {
                     max_entries_allowed: s.parameters.max_entries_allowed.value(),
                     period_allowed: s.parameters.period_allowed.value(),
                 });
+                job_version(head!(s), detail)
+            }
+            T::HiCses1(s) => {
+                let detail = D::ScheduledCreate(standing::scheduled_create(&s.parameters));
                 job_version(head!(s), detail)
             }
             T::HiCsas1(s) => {
@@ -899,8 +912,9 @@ impl Bpd {
     /// The pain.001 formats (schema URNs or file names) the bank accepts for
     /// `order`: the HIIPZS or HIIPSS formats of the highest version for the
     /// instant orders, else (and when the instant parameters name none) the
-    /// HISPAS formats; the HISPAS formats for [`Order::Transfer`] and the
-    /// listings ([`Order::StandingOrders`], [`Order::ScheduledTransfers`]). Empty for
+    /// HISPAS formats; the HISPAS formats for [`Order::Transfer`],
+    /// [`Order::CreateScheduledTransfer`], [`Order::CreateStanding`] and the listings
+    /// ([`Order::StandingOrders`], [`Order::ScheduledTransfers`]). Empty for
     /// an order that carries no pain message, or without a readable
     /// HISPAS.
     pub fn sepa_formats(&self, order: Order) -> &[String] {
@@ -909,7 +923,11 @@ impl Bpd {
             Order::InstantStatus => self
                 .instant_status_params()
                 .map_or(&[], |p| p.formats.as_slice()),
-            Order::Transfer | Order::StandingOrders | Order::ScheduledTransfers => &[],
+            Order::Transfer
+            | Order::CreateScheduledTransfer
+            | Order::CreateStanding
+            | Order::StandingOrders
+            | Order::ScheduledTransfers => &[],
             _ => return &[],
         };
         if own.is_empty() {
@@ -962,12 +980,17 @@ impl Bpd {
             .find_map(|j| pick(&j.detail))
     }
 
-    /// What the bank allows with standing orders: `None` without HICDBS.
-    /// The change and delete rules are those of the highest readable
+    /// What the bank allows with standing orders: `None` when it offers
+    /// neither the listing (HICDBS) nor creating one (HICDES). The create,
+    /// change and delete rules are those of the highest readable HICDES,
     /// HICDNS and HICDLS version.
     pub fn standing_order_rules(&self) -> Option<StandingOrderRules> {
-        self.job("HKCDB")?;
+        self.job("HKCDB").or_else(|| self.job("HKCDE"))?;
         Some(StandingOrderRules {
+            create: self.detail("HKCDE", |d| match d {
+                JobDetail::StandingOrderCreate(r) => Some(r.clone()),
+                _ => None,
+            }),
             change: self.detail("HKCDN", |d| match d {
                 JobDetail::StandingOrderChange(r) => Some(r.clone()),
                 _ => None,
@@ -981,11 +1004,15 @@ impl Bpd {
         })
     }
 
-    /// What the bank allows with scheduled transfers: `None` without
-    /// HICSBS.
+    /// What the bank allows with scheduled transfers: `None` when
+    /// it offers neither the listing (HICSBS) nor creating one (HICSES).
     pub fn scheduled_transfer_rules(&self) -> Option<ScheduledTransferRules> {
-        self.job("HKCSB")?;
+        self.job("HKCSB").or_else(|| self.job("HKCSE"))?;
         Some(ScheduledTransferRules {
+            create: self.detail("HKCSE", |d| match d {
+                JobDetail::ScheduledCreate(l) => Some(*l),
+                _ => None,
+            }),
             change: self.detail("HKCSA", |d| match d {
                 JobDetail::ScheduledChange(l) => Some(*l),
                 _ => None,
@@ -1888,11 +1915,17 @@ mod tests {
         assert_eq!(c.months, [1, 2, 3, 6, 12]);
         assert_eq!(c.month_days, days);
         assert!(c.weeks.is_empty() && c.week_days.is_empty());
+        let create = dkb.standing_order_rules().unwrap().create.unwrap();
+        assert_eq!(create.lead_days, LeadDays { min: 1, max: 30 });
+        assert_eq!(create.months, [1, 2, 3, 6, 12]);
+        assert_eq!(create.month_days.len(), 30);
+        assert!(create.weeks.is_empty() && create.week_days.is_empty());
         assert_eq!(
             r.delete.unwrap().lead_days,
             Some(LeadDays { min: 1, max: 30 })
         );
         let s = dkb.scheduled_transfer_rules().unwrap();
+        assert_eq!(s.create, Some(LeadDays { min: 1, max: 360 }));
         assert_eq!(s.change, Some(LeadDays { min: 1, max: 360 }));
         assert!(s.delete);
         assert!(matches!(
@@ -1918,7 +1951,11 @@ mod tests {
                 Weekday::Friday
             ]
         );
+        let create = comdirect.standing_order_rules().unwrap().create.unwrap();
+        assert_eq!(create.lead_days, LeadDays { min: 1, max: 365 });
+        assert_eq!((create.weeks, create.week_days.len()), (vec![1], 5));
         let s = comdirect.scheduled_transfer_rules().unwrap();
+        assert_eq!(s.create, Some(LeadDays { min: 1, max: 365 }));
         assert_eq!(s.change, Some(LeadDays { min: 1, max: 365 }));
         assert!(matches!(
             comdirect.job("HKCSL").unwrap().versions[&1].detail,
@@ -2128,6 +2165,7 @@ mod tests {
         let ipz = format!("HIIPZS:3:1:4+1+1+0+:{URN_09_WIRE}'");
         let b = bpd(&[HISPAS, &ipz, "HICCSS:4:1:4+1+1+0'"]);
         assert_eq!(b.sepa_formats(Order::Transfer), [URN_03]);
+        assert_eq!(b.sepa_formats(Order::CreateScheduledTransfer), [URN_03]);
         assert_eq!(b.sepa_formats(Order::InstantTransfer), [URN_09]);
         // HIIPSS names no format here: HISPAS applies.
         let b = bpd(&[HISPAS, &ipz, "HIIPSS:5:1:4+1+1+0+5'"]);

@@ -7,10 +7,12 @@
 #   scripts/try-bank.sh <BLZ> --transfer  send ONE REAL TRANSFER and record it
 #   scripts/try-bank.sh <BLZ> --standing-orders
 #                                         list standing orders and scheduled transfers
+#   scripts/try-bank.sh <BLZ> --standing-orders --create
+#                                         create ONE REAL scheduled transfer or standing order
 #   scripts/try-bank.sh <BLZ> --standing-orders --change | --delete
 #                                         change or delete ONE REAL listed order
 #   scripts/try-bank.sh <words>           search the bank directory by name or city
-#   scripts/try-bank.sh --dry-run [--standing-orders [--change | --delete]]
+#   scripts/try-bank.sh --dry-run [--standing-orders [--create | --change | --delete]]
 #                                         the same run against the local test bank
 #
 # What a test run does: logs in (you confirm in your banking app or type a
@@ -25,6 +27,16 @@
 # standing orders and scheduled transfers of the accounts you pick (default
 # all the bank offers it for); it only reads. A bank may ask a TAN for each
 # listing, two per account.
+#
+# --standing-orders --create CREATES A REAL ORDER, which moves real money on
+# its date unless deleted: it lists the orders of one account, asks for the
+# kind (scheduled transfer or standing order), payee name, IBAN, BIC
+# (optional), amount (default 1.00; above it only with FINTS_ALLOW_AMOUNT),
+# purpose (default Test) and dates (proposed two weeks ahead), shows what it
+# sends and asks [y/N], runs the payee check and TAN the bank asks for, and
+# lists the account again at once and each time you press Enter, to see when
+# the bank shows the new order. It ends with the command that deletes it.
+# Use your own account at another bank as the payee.
 #
 # --standing-orders --change or --delete CHANGES OR DELETES A REAL ORDER:
 # it lists the orders of one account, asks for one by number (S1, T1, ...),
@@ -60,7 +72,7 @@
 # A run that sends an order keeps every trace, named with its time:
 # <bank>-<BLZ>-<time>.transfer.trace.json for a transfer,
 # <bank>-<BLZ>-<time>.standing-change.trace.json or .standing-delete.trace.json
-# for a change or delete. Git ignores the folder. A failed run is kept beside
+# for a change or delete, .standing-create.trace.json for a new order. Git ignores the folder. A failed run is kept beside
 # it as <bank>-<BLZ>[.transfer].failed-<time>.json, a run you cancelled as
 # ...cancelled-<time>.json; the previous trace stays. The replay tests skip
 # failed runs and the traces of runs that send an order.
@@ -68,7 +80,7 @@
 set -euo pipefail
 
 usage() {
-    sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//' >&2
+    sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//' >&2
     exit 2
 }
 
@@ -83,7 +95,7 @@ directory_rows() {
 
 # The test run against the local test bank; with $1 = standing, the
 # listings against its DKB profile (orders, app approval at login); with
-# $2 = change or delete, that run against the same profile, asking on the
+# $2 = create, change or delete, that run against the same profile, asking on the
 # terminal.
 dry_run() {
     local port=47331 out=target/try-bank/dry-run.trace.json edit=${2:-}
@@ -273,7 +285,7 @@ for arg in "$@"; do
     case $arg in
         --transfer) transfer=1 ;;
         --standing-orders) standing=1 ;;
-        --change | --delete)
+        --create | --change | --delete)
             [[ -z $edit ]] || usage
             edit=${arg#--}
             ;;
@@ -363,6 +375,41 @@ EOF
     read -r
     keep_each=1 run_example transfer "$stem.transfer" || exit 1
     echo "Read the HIRMS texts of the trace before you share it: a bank may put a name there." >&2
+    exit 0
+fi
+
+if [[ -n $standing && $edit == create ]]; then
+    cat >&2 <<EOF
+
+This logs in at the bank and CREATES ONE REAL ORDER, a scheduled transfer or
+a standing order, from one of your accounts: it moves REAL MONEY on its date
+unless you delete it. Use your own account at another bank as the payee.
+Everything is shown, and nothing is sent before you answer y. You need a
+FinTS product ID (registration:
+https://www.fints.org/de/hersteller/produktregistrierung).
+
+The orders are shown on this terminal. The recording stays on this computer
+and is masked before it is written: no PIN, name, IBAN, amount or purpose
+reaches the file, yours or a payee's.
+
+EOF
+    read -r -p "Continue? [y/N] " answer
+    [[ $answer == [yY]* ]] || exit 0
+    # Build first, so a compile error shows before any credential is typed.
+    cargo build -q --features trace --example standing_orders
+    ask_credentials "$blz"
+    echo "Logging in at BLZ $blz; confirm in your banking app when asked" >&2
+    keep_each=1 run_example standing_orders "$stem.standing-create" create || exit 1
+    cat >&2 <<EOF
+
+Done.
+  Trace:   $saved (not replayed: it sends an order)
+  Summary: cargo run -q --features trace --example trace_summary -- $saved
+
+For a report, paste the summary and the "Facts for the report" block above:
+they hold no name, IBAN, amount or purpose. The order lines above them do.
+Read the HIRMS texts of the trace before you share it: a bank may put a name there.
+EOF
     exit 0
 fi
 

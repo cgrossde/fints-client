@@ -105,7 +105,7 @@ registry!(
     HiSal8, HiSals8, HiSpas1, HiSpas2, HiSpas3, HkCcs1, HiCcss1, HkIpz1, HkIpz2, HiIpz1, HiIpz2,
     HiIpzs1, HiIpzs2, HkIps1, HiIps1, HiIpss1, HkVpp1, HiVpp1, HiVpps1, HkVpa1, HiVpas1, HkCdb1,
     HiCdb1, HiCdbs1, HkCdn1, HiCdn1, HiCdns1, HkCdl1, HiCdls1, HkCsb1, HiCsb1, HiCsbs1, HkCsa1,
-    HiCsa1, HiCsas1, HkCsl1, HiCsls1
+    HiCsa1, HiCsas1, HkCsl1, HiCsls1, HkCse1, HiCse1, HiCses1, HkCde1, HiCde1, HiCdes1
 );
 
 /// All implemented segment versions.
@@ -261,7 +261,7 @@ mod tests {
         assert_eq!(versions("HITANS"), vec![1, 2, 3, 4, 5, 6, 7]);
         assert_eq!(versions("HKTAN"), vec![5, 6, 7]);
         assert_eq!(versions("HKXYZ"), Vec::<u16>::new());
-        assert_eq!(definitions().len(), 104);
+        assert_eq!(definitions().len(), 110);
         // Every registered version is unique.
         for d in definitions() {
             assert_eq!(

@@ -965,9 +965,9 @@ fn map_message(msg: &[u8], mut f: impl FnMut(&mut RawSegment)) -> Option<Vec<u8>
 // ── Account aliases ─────────────────────────────────────────────────────
 
 /// Segments whose data element 1 addresses an account (KTV or KTI).
-const ACCOUNT_JOBS: [&str; 14] = [
-    "HKSAL", "HKKAZ", "HKCAZ", "HKWPD", "HKWDU", "HKSPA", "HKCCS", "HKIPZ", "HKCDB", "HKCDN",
-    "HKCDL", "HKCSB", "HKCSA", "HKCSL",
+const ACCOUNT_JOBS: [&str; 16] = [
+    "HKSAL", "HKKAZ", "HKCAZ", "HKWPD", "HKWDU", "HKSPA", "HKCCS", "HKIPZ", "HKCDB", "HKCDE",
+    "HKCDN", "HKCDL", "HKCSB", "HKCSE", "HKCSA", "HKCSL",
 ];
 
 /// What identifies an account: the IBAN, or the national triple

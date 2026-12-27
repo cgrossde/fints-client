@@ -159,8 +159,8 @@ pub(crate) struct Pain001Input<'a> {
     /// ([`choose_descriptor`] never pairs an instant order with
     /// 001.003.03).
     pub instant: bool,
-    /// `ReqdExctnDt`; `None`: [`EXECUTION_DATE`] (HKCCS, HKIPZ, HKCDN).
-    /// A scheduled transfer's change (HKCSA) sends its date.
+    /// `ReqdExctnDt`; `None`: [`EXECUTION_DATE`] (HKCCS, HKIPZ, HKCDE, HKCDN).
+    /// A scheduled transfer (HKCSE, HKCSA) sends its date.
     pub execution_date: Option<jiff::civil::Date>,
 }
 

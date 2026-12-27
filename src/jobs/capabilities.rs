@@ -29,10 +29,14 @@ pub enum JobKind {
     StandingOrders,
     /// HKCSB, listing scheduled transfers.
     ScheduledTransfers,
+    /// HKCSE, creating a scheduled transfer.
+    CreateScheduledTransfer,
     /// HKCSA, changing a scheduled transfer.
     ChangeScheduledTransfer,
     /// HKCSL, deleting a scheduled transfer.
     DeleteScheduledTransfer,
+    /// HKCDE, creating a standing order.
+    CreateStandingOrder,
     /// HKCDN, changing a standing order.
     ChangeStandingOrder,
     /// HKCDL, deleting a standing order.
@@ -41,7 +45,7 @@ pub enum JobKind {
 
 impl JobKind {
     /// Every job, in the order of [`Capabilities`].
-    pub const ALL: [JobKind; 13] = [
+    pub const ALL: [JobKind; 15] = [
         JobKind::Balance,
         JobKind::Transactions,
         JobKind::Holdings,
@@ -51,8 +55,10 @@ impl JobKind {
         JobKind::InstantStatus,
         JobKind::StandingOrders,
         JobKind::ScheduledTransfers,
+        JobKind::CreateScheduledTransfer,
         JobKind::ChangeScheduledTransfer,
         JobKind::DeleteScheduledTransfer,
+        JobKind::CreateStandingOrder,
         JobKind::ChangeStandingOrder,
         JobKind::DeleteStandingOrder,
     ];
@@ -69,8 +75,10 @@ impl JobKind {
             JobKind::InstantStatus => &["HKIPS"],
             JobKind::StandingOrders => &["HKCDB"],
             JobKind::ScheduledTransfers => &["HKCSB"],
+            JobKind::CreateScheduledTransfer => &["HKCSE"],
             JobKind::ChangeScheduledTransfer => &["HKCSA"],
             JobKind::DeleteScheduledTransfer => &["HKCSL"],
+            JobKind::CreateStandingOrder => &["HKCDE"],
             JobKind::ChangeStandingOrder => &["HKCDN"],
             JobKind::DeleteStandingOrder => &["HKCDL"],
         }
@@ -87,8 +95,10 @@ impl JobKind {
             JobKind::InstantStatus => Order::InstantStatus,
             JobKind::StandingOrders => Order::StandingOrders,
             JobKind::ScheduledTransfers => Order::ScheduledTransfers,
+            JobKind::CreateScheduledTransfer => Order::CreateScheduledTransfer,
             JobKind::ChangeScheduledTransfer => Order::ChangeScheduledTransfer,
             JobKind::DeleteScheduledTransfer => Order::DeleteScheduledTransfer,
+            JobKind::CreateStandingOrder => Order::CreateStanding,
             JobKind::ChangeStandingOrder => Order::ChangeStanding,
             JobKind::DeleteStandingOrder => Order::DeleteStanding,
         }
@@ -180,11 +190,11 @@ impl AccountCapabilities {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Capabilities {
     pub accounts: Vec<AccountCapabilities>,
-    /// What the bank allows with standing orders (HICDNS, HICDLS); `None`
-    /// without HICDBS. Bank-wide, unlike the per-account jobs.
+    /// What the bank allows with standing orders (HICDES, HICDNS, HICDLS);
+    /// `None` without HICDBS and HICDES. Bank-wide, unlike the per-account jobs.
     pub standing_orders: Option<StandingOrderRules>,
-    /// What the bank allows with scheduled transfers (HICSAS, HICSLS);
-    /// `None` without HICSBS.
+    /// What the bank allows with scheduled transfers (HICSES, HICSAS,
+    /// HICSLS); `None` without HICSBS and HICSES.
     pub scheduled_transfers: Option<ScheduledTransferRules>,
 }
 

@@ -13,8 +13,9 @@
 //! accounts the recording listed.
 //!
 //! Traces named `*.transfer.trace.json` (`scripts/try-bank.sh <BLZ> --transfer`, one payment
-//! each), `*.standing-change.trace.json` and `*.standing-delete.trace.json`
-//! (`--standing-orders --change` / `--delete`) are not replayed: the replay
+//! each), `*.standing-create.trace.json`, `*.standing-change.trace.json` and
+//! `*.standing-delete.trace.json` (`--standing-orders --create` / `--change`
+//! / `--delete`) are not replayed: the replay
 //! runs the standard run, which sends no order, so such a trace would only
 //! report differences.
 
@@ -49,12 +50,13 @@ async fn replay(
     (bank, report)
 }
 
-/// A trace of a run that sends an order: a transfer, or a change or delete
-/// of a listed order. The standard run sends none, so such a trace would
+/// A trace of a run that sends an order: a transfer, a new order, or a
+/// change or delete of a listed one. The standard run sends none, so such a trace would
 /// only report differences.
 fn sends_orders(name: &str) -> bool {
     [
         ".transfer.trace.json",
+        ".standing-create.trace.json",
         ".standing-change.trace.json",
         ".standing-delete.trace.json",
     ]

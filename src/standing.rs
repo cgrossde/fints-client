@@ -1,9 +1,10 @@
 //! Standing orders and scheduled transfers: the schedule of a standing
-//! order and the bank's rules for changing and deleting them
+//! order, new orders, and the bank's rules for creating, changing and
+//! deleting them
 //! (docs/standing-orders-design.md, sections 2 and 3). The listing jobs are
 //! in `jobs`; these types are re-exported there.
 //!
-//! The rules come from the BPD (HICDNS, HICDLS, HICSAS, HICSLS) and are
+//! The rules come from the BPD (HICDES, HICDNS, HICDLS, HICSES, HICSAS, HICSLS) and are
 //! bank-wide: [`Capabilities`](crate::jobs::Capabilities) carries them once.
 
 use jiff::civil::{Date, Weekday};
@@ -18,8 +19,8 @@ use crate::protocol::Account;
 use crate::types::{Bic, Iban};
 
 use crate::codec::defs::{
-    ScheduledChangeParameters1, ScheduledDeleteParameters1, StandingOrderChangeParameters1,
-    StandingOrderDeleteParameters1,
+    ScheduledChangeParameters1, ScheduledCreateParameters1, ScheduledDeleteParameters1,
+    StandingOrderChangeParameters1, StandingOrderCreateParameters1, StandingOrderDeleteParameters1,
 };
 use crate::codec::{Dig, Num};
 
@@ -72,6 +73,14 @@ pub struct LeadDays {
     pub max: u16,
 }
 
+impl LeadDays {
+    /// Whether `date` lies in `today` + min to `today` + max.
+    fn allows(self, date: Date, today: Date) -> bool {
+        let days = (date - today).get_days();
+        (i32::from(self.min)..=i32::from(self.max)).contains(&days)
+    }
+}
+
 /// Which fields of a standing order the bank lets a change touch (HICDNS,
 /// the nine "... änderbar" flags).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -113,6 +122,100 @@ pub struct StandingOrderChangeRules {
     pub week_days: Vec<Weekday>,
 }
 
+/// What a new standing order may look like (HICDES 1).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StandingOrderCreateRules {
+    /// The window the first execution must lie in (today + min to today +
+    /// max).
+    pub lead_days: LeadDays,
+    /// Allowed monthly intervals ("Turnus in Monaten"), `00` expanded to
+    /// 1 to 12.
+    pub months: Vec<u8>,
+    /// Allowed days of the month ("Ausführungstage pro Monat"), `00`
+    /// expanded to every day.
+    pub month_days: Vec<ExecutionDay>,
+    /// Allowed weekly intervals ("Turnus in Wochen"); empty: no weekly
+    /// orders.
+    pub weeks: Vec<u8>,
+    /// Allowed weekdays ("Ausführungstage pro Woche"), `0` expanded to
+    /// all seven; empty without weekly orders.
+    #[serde(with = "weekdays")]
+    pub week_days: Vec<Weekday>,
+}
+
+/// The lead time and schedules a bank offers, of the create or the change
+/// rules.
+struct Offered<'a> {
+    lead_days: LeadDays,
+    months: &'a [u8],
+    month_days: &'a [ExecutionDay],
+    weeks: &'a [u8],
+    week_days: &'a [Weekday],
+}
+
+impl Offered<'_> {
+    /// The schedule rules of a new order (`old` is `None`) or of a change:
+    /// only what differs from `old` is checked.
+    fn check(
+        &self,
+        s: &Schedule,
+        old: Option<&Schedule>,
+        today: Date,
+    ) -> Result<(), InvalidTransfer> {
+        use InvalidReason as R;
+        use TransferField as F;
+        let every = old.is_none_or(|o| s.every != o.every);
+        let day = old.is_none_or(|o| s.day != o.day);
+        let first = old.is_none_or(|o| s.first != o.first);
+        let last = old.is_none_or(|o| s.last != o.last);
+        if every || day {
+            let fits = match (s.every, s.day) {
+                (Interval::Weeks(_), ExecutionDay::Weekday(_)) => true,
+                (Interval::Months(_), ExecutionDay::Weekday(_)) | (Interval::Weeks(_), _) => false,
+                (Interval::Months(_), _) => true,
+            };
+            if !fits {
+                return Err(invalid(F::Schedule, R::OffSchedule));
+            }
+        }
+        if every {
+            let offered = match s.every {
+                Interval::Months(n) => self.months.contains(&n),
+                Interval::Weeks(n) => self.weeks.contains(&n),
+            };
+            if !offered {
+                return Err(invalid(F::Schedule, R::NotOffered));
+            }
+        }
+        if day {
+            let offered = match s.day {
+                ExecutionDay::Weekday(w) => self.week_days.contains(&w),
+                day => self.month_days.contains(&day),
+            };
+            if !offered {
+                return Err(invalid(F::Schedule, R::NotOffered));
+            }
+        }
+        // "Erstmals ausführen am" must be a date the unit, interval and day
+        // give (Messages D). A change checks it only when it touches one of
+        // them: a listed first date may be the bank's next execution, moved
+        // to a business day.
+        if (first || every || day) && !s.starts_on_schedule() {
+            return Err(invalid(F::FirstExecution, R::OffSchedule));
+        }
+        if first && !self.lead_days.allows(s.first, today) {
+            return Err(invalid(F::FirstExecution, R::OutsideLeadTime));
+        }
+        if last
+            && let Some(last) = s.last
+            && (last < s.first || last < today)
+        {
+            return Err(invalid(F::LastExecution, R::OffSchedule));
+        }
+        Ok(())
+    }
+}
+
 /// How a standing order may be deleted (HICDLS 1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DeleteRules {
@@ -122,9 +225,11 @@ pub struct DeleteRules {
 }
 
 /// What the bank allows with standing orders. Present when the BPD offers
-/// the listing (HICDBS).
+/// the listing (HICDBS) or creating one (HICDES).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StandingOrderRules {
+    /// HICDES; `None`: creating not offered.
+    pub create: Option<StandingOrderCreateRules>,
     /// HICDNS; `None`: changes not offered.
     pub change: Option<StandingOrderChangeRules>,
     /// HICDLS; `None`: deletes not offered.
@@ -132,9 +237,12 @@ pub struct StandingOrderRules {
 }
 
 /// What the bank allows with scheduled transfers. Present when the BPD
-/// offers the listing (HICSBS).
+/// offers the listing (HICSBS) or creating one (HICSES).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ScheduledTransferRules {
+    /// HICSES: the window a new transfer's execution date must lie in
+    /// (today + min to today + max); `None`: creating not offered.
+    pub create: Option<LeadDays>,
     /// HICSAS: the window a changed execution date must lie in (today +
     /// min to today + max); `None`: changes not offered.
     pub change: Option<LeadDays>,
@@ -579,56 +687,14 @@ impl StandingOrderEdit {
         if let Some((_, _, field)) = changed.iter().find(|(c, allowed, _)| *c && !allowed) {
             return Err(invalid(*field, R::NotChangeable));
         }
-        if s.every != old.every || s.day != old.day {
-            let fits = match (s.every, s.day) {
-                (Interval::Weeks(_), ExecutionDay::Weekday(_)) => true,
-                (Interval::Months(_), ExecutionDay::Weekday(_)) | (Interval::Weeks(_), _) => false,
-                (Interval::Months(_), _) => true,
-            };
-            if !fits {
-                return Err(invalid(F::Schedule, R::OffSchedule));
-            }
+        Offered {
+            lead_days: change.lead_days,
+            months: &change.months,
+            month_days: &change.month_days,
+            weeks: &change.weeks,
+            week_days: &change.week_days,
         }
-        if s.every != old.every {
-            let offered = match s.every {
-                Interval::Months(n) => change.months.contains(&n),
-                Interval::Weeks(n) => change.weeks.contains(&n),
-            };
-            if !offered {
-                return Err(invalid(F::Schedule, R::NotOffered));
-            }
-        }
-        if s.day != old.day {
-            let offered = match s.day {
-                ExecutionDay::Weekday(w) => change.week_days.contains(&w),
-                day => change.month_days.contains(&day),
-            };
-            if !offered {
-                return Err(invalid(F::Schedule, R::NotOffered));
-            }
-        }
-        // "Erstmals ausführen am" must be a date the unit, interval and day
-        // give (Messages D). Checked only when the edit touches one of
-        // them: a listed first date may be the bank's next execution, moved
-        // to a business day.
-        let touched = s.first != old.first || s.every != old.every || s.day != old.day;
-        if touched && !s.starts_on_schedule() {
-            return Err(invalid(F::FirstExecution, R::OffSchedule));
-        }
-        if s.first != old.first {
-            let days = (s.first - today).get_days();
-            let lead = change.lead_days;
-            if days < i32::from(lead.min) || days > i32::from(lead.max) {
-                return Err(invalid(F::FirstExecution, R::OutsideLeadTime));
-            }
-        }
-        if s.last != old.last
-            && let Some(last) = s.last
-            && (last < s.first || last < today)
-        {
-            return Err(invalid(F::LastExecution, R::OffSchedule));
-        }
-        Ok(())
+        .check(s, Some(old), today)
     }
 
     /// The payment checked for HKCDN: only the fields that differ from
@@ -656,7 +722,7 @@ impl StandingOrderEdit {
     }
 }
 
-/// "Dauerauftragdetails" as sent with HKCDN or HKCDL: plain data, so it
+/// "Dauerauftragdetails" as sent with HKCDE, HKCDN or HKCDL: plain data, so it
 /// survives a freeze. Dates are `JJJJMMTT`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct OrderDetails {
@@ -670,7 +736,7 @@ pub(crate) struct OrderDetails {
 }
 
 impl OrderDetails {
-    fn of(s: &Schedule, first_as_sent: Option<&str>) -> Self {
+    pub(crate) fn of(s: &Schedule, first_as_sent: Option<&str>) -> Self {
         let ymd = |d: Date| d.strftime("%Y%m%d").to_string();
         let (unit, interval) = match s.every {
             Interval::Months(n) => ("M", n),
@@ -711,6 +777,96 @@ fn transfer_of(
         purpose: payment.purpose.clone(),
         end_to_end_id: listed.end_to_end_id.clone(),
         instant: Instant::No,
+    }
+}
+
+/// A standing order to create (with
+/// [`create_standing_order`](crate::jobs::create_standing_order)): the
+/// [`Transfer`] of one execution and the schedule it runs on.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct NewStandingOrder {
+    /// Goes out as a standard transfer: [`Instant::Prefer`] is as
+    /// [`Instant::No`], [`Instant::Require`] is refused.
+    pub transfer: Transfer,
+    /// `first` must lie in the bank's lead time (HICDES); `last` is `None`
+    /// for an order that runs until deleted.
+    pub schedule: Schedule,
+}
+
+impl NewStandingOrder {
+    /// Check the order before contact; the job runs it too, and nothing is
+    /// sent on an error:
+    ///
+    /// - the bank must offer HKCDE (`Schedule: NotOffered`);
+    /// - the day must fit the unit (`OffSchedule`), and the interval and
+    ///   day must be in the HICDES lists (`NotOffered`);
+    /// - the first date must be an execution day of the schedule
+    ///   (`OffSchedule`) and lie in the lead time from `today`;
+    /// - a last date must not lie before the first (`OffSchedule`); it
+    ///   need not be an execution day;
+    /// - the payment must pass [`Transfer::check`] (which takes
+    ///   `upd_holder`).
+    pub fn check(
+        &self,
+        rules: &StandingOrderRules,
+        today: Date,
+        upd_holder: Option<&str>,
+    ) -> Result<CheckedTransfer, InvalidTransfer> {
+        use InvalidReason as R;
+        use TransferField as F;
+        let Some(create) = &rules.create else {
+            return Err(invalid(F::Schedule, R::NotOffered));
+        };
+        Offered {
+            lead_days: create.lead_days,
+            months: &create.months,
+            month_days: &create.month_days,
+            weeks: &create.weeks,
+            week_days: &create.week_days,
+        }
+        .check(&self.schedule, None, today)?;
+        if self.transfer.instant == Instant::Require {
+            return Err(invalid(F::Instant, R::NotOffered));
+        }
+        self.transfer.check(upd_holder)
+    }
+}
+
+/// A scheduled transfer to create (with
+/// [`create_scheduled_transfer`](crate::jobs::create_scheduled_transfer)):
+/// a [`Transfer`] and the day the bank is to run it.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct NewScheduledTransfer {
+    /// Goes out as a standard transfer: [`Instant::Prefer`] is as
+    /// [`Instant::No`], [`Instant::Require`] is refused.
+    pub transfer: Transfer,
+    /// Today + min to today + max days of the bank's lead time (HICSES).
+    pub execution_date: Date,
+}
+
+impl NewScheduledTransfer {
+    /// Check the order before contact; the job runs it too, and nothing is
+    /// sent on an error. The bank must offer HKCSE, the execution date
+    /// must lie in its lead time from `today`, and the payment must pass
+    /// [`Transfer::check`] (which takes `upd_holder`).
+    pub fn check(
+        &self,
+        rules: &ScheduledTransferRules,
+        today: Date,
+        upd_holder: Option<&str>,
+    ) -> Result<CheckedTransfer, InvalidTransfer> {
+        use InvalidReason as R;
+        use TransferField as F;
+        let Some(lead) = rules.create else {
+            return Err(invalid(F::ExecutionDate, R::NotOffered));
+        };
+        if !lead.allows(self.execution_date, today) {
+            return Err(invalid(F::ExecutionDate, R::OutsideLeadTime));
+        }
+        if self.transfer.instant == Instant::Require {
+            return Err(invalid(F::Instant, R::NotOffered));
+        }
+        self.transfer.check(upd_holder)
     }
 }
 
@@ -783,22 +939,38 @@ impl ScheduledTransferEdit {
         let Some(lead) = rules.change else {
             return Err(invalid(F::OrderId, R::NotOffered));
         };
-        let days = (self.execution_date - today).get_days();
-        if days < i32::from(lead.min) || days > i32::from(lead.max) {
+        if !lead.allows(self.execution_date, today) {
             return Err(invalid(F::ExecutionDate, R::OutsideLeadTime));
         }
         Ok(())
     }
 }
 
-/// How the bank took a change or delete.
+/// How the bank took a new order, a change or a delete.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum OrderStatus {
     /// Taken for processing (`0010`, or `3076` without `0020`); for a
     /// delete, "zur Löschung vorgemerkt".
     Accepted,
-    /// Done (`0020`).
+    /// Done (`0020`); for a new order, "zur Ausführung vorgemerkt": the
+    /// bank holds it, the money moves on its date.
     Executed,
+}
+
+/// The value of a create job.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OrderCreated {
+    /// HICSE or HICDE "Auftragsidentifikation"; `None` when the bank did
+    /// not name it. The listing may have a different one (DKB), so find the
+    /// order there by `end_to_end_id` and delete it with the listed ID. A
+    /// new order may be missing from listings for a while (DKB: about a
+    /// minute), and its dates may be listed changed.
+    pub order_id: Option<String>,
+    /// `EndToEndId` as sent (generated when the transfer gave none).
+    pub end_to_end_id: String,
+    pub status: OrderStatus,
+    /// What the bank reported for the payee; `None` when no HKVPP was sent.
+    pub payee_check: Option<VopResult>,
 }
 
 /// The value of a change job.
@@ -973,16 +1145,30 @@ fn week_days(d: &Dig) -> Vec<Weekday> {
         .collect()
 }
 
-pub(crate) fn change_rules(p: &StandingOrderChangeParameters1) -> StandingOrderChangeRules {
-    let weeks = p
-        .weeks
-        .as_ref()
-        .map(|w| intervals(w, 52))
-        .unwrap_or_default();
-    let week_days = match (&p.week_days, weeks.is_empty()) {
+/// "Turnus in Wochen" and "Ausführungstage pro Woche"; no weekdays without
+/// weekly intervals.
+fn weekly(weeks: Option<&Dig>, days: Option<&Dig>) -> (Vec<u8>, Vec<Weekday>) {
+    let weeks = weeks.map(|w| intervals(w, 52)).unwrap_or_default();
+    let days = match (days, weeks.is_empty()) {
         (Some(d), false) => week_days(d),
         _ => Vec::new(),
     };
+    (weeks, days)
+}
+
+pub(crate) fn create_rules(p: &StandingOrderCreateParameters1) -> StandingOrderCreateRules {
+    let (weeks, week_days) = weekly(p.weeks.as_ref(), p.week_days.as_ref());
+    StandingOrderCreateRules {
+        lead_days: lead(p.min_lead, p.max_lead),
+        months: intervals(&p.months, 12),
+        month_days: month_days(&p.month_days),
+        weeks,
+        week_days,
+    }
+}
+
+pub(crate) fn change_rules(p: &StandingOrderChangeParameters1) -> StandingOrderChangeRules {
+    let (weeks, week_days) = weekly(p.weeks.as_ref(), p.week_days.as_ref());
     StandingOrderChangeRules {
         fields: ChangeableFields {
             payee_account: p.payee_account.value(),
@@ -1009,6 +1195,10 @@ pub(crate) fn standing_delete(p: &StandingOrderDeleteParameters1) -> StandingOrd
         scheduled: p.scheduled_delete.value(),
         order_data_required: p.order_data_required.value(),
     }
+}
+
+pub(crate) fn scheduled_create(p: &ScheduledCreateParameters1) -> LeadDays {
+    lead(p.min_lead, p.max_lead)
 }
 
 pub(crate) fn scheduled_change(p: &ScheduledChangeParameters1) -> LeadDays {
