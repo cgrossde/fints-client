@@ -216,6 +216,23 @@ mod tests {
         assert_eq!(p.purpose, "Miete Januar und Nebenkosten");
     }
 
+    /// The same order in the ISO-8859-1 it declares, and in UTF-8 under that
+    /// wrong label.
+    #[test]
+    fn declared_latin1_order_is_read() {
+        let xml = String::from_utf8(golden("listed.standing.001.001.09.xml"))
+            .unwrap()
+            .replace("UTF-8", "ISO-8859-1")
+            .replace("Max Muster", "J\u{f6}rg M\u{fc}ller");
+        assert!(xml.contains("ISO-8859-1"));
+        let latin1 = encoding_rs::WINDOWS_1252.encode(&xml).0;
+        assert!(std::str::from_utf8(&latin1).is_err());
+        for bytes in [latin1.as_ref(), xml.as_bytes()] {
+            let p = read(URN_09, bytes).unwrap();
+            assert_eq!(p.payee_name, "J\u{f6}rg M\u{fc}ller");
+        }
+    }
+
     /// A scheduled transfer in pain.001.003.03: plain `ReqdExctnDt`, no BIC,
     /// no purpose, an empty debtor name.
     #[test]

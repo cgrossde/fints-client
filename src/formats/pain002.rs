@@ -410,6 +410,35 @@ mod tests {
         )
     }
 
+    /// The report in the ISO-8859-1 it declares reads as the UTF-8 one,
+    /// notes with umlauts included; another charset is an error.
+    #[test]
+    fn declared_latin1_report_is_read() {
+        let note = "Pr\u{fc}fung nicht m\u{f6}glich";
+        let xml = report(
+            "RVNA",
+            &[("RVNA", 1)],
+            &[note],
+            &[tx(
+                "NOTPROVIDED",
+                "DE89370400440532013000",
+                "J\u{f6}rg M\u{fc}ller",
+                "RVNA",
+                "",
+            )],
+        );
+        let expected = one(&xml).unwrap();
+        assert!(format!("{expected:?}").contains(note));
+        let encoded = |charset| {
+            let xml = xml.replace("UTF-8", charset);
+            encoding_rs::WINDOWS_1252.encode(&xml).0.into_owned()
+        };
+        let got = read(&[&encoded("ISO-8859-1")], MSG, &sent()).unwrap();
+        assert_eq!(format!("{got:?}"), format!("{expected:?}"));
+        let err = read(&[&encoded("GBK")], MSG, &sent()).unwrap_err();
+        assert!(err.to_string().contains("unsupported charset"), "{err}");
+    }
+
     fn one(xml: &str) -> Result<StatusReport> {
         read(&[xml.as_bytes()], MSG, &sent())
     }

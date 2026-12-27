@@ -19,7 +19,7 @@ Source: DFÜ-Abkommen Anlage 3, Spezifikation der Datenformate, V3.5 (07.04.2021
 - **Amount sign:** `D` and `RC` (Storno Haben) are negative, `C` and `RD` (Storno Soll) positive. The optional third currency letter is accepted.
 - **Errors:** a malformed `:61:`, a balance without currency, a statement with bookings but no currency, or a field before the first `:20:` fails the call with `FinTSError::Mt940`, naming the line and the field.
 
-CAMT (`src/camt.rs`, `parse_camt052(xml, BookingIdSource)`) fills the same `Transaction` fields; [Model](#2-model) lists both sources. A document that is valid UTF-8 is read as UTF-8 whatever its XML declaration says; otherwise the declared ISO-8859-1, ISO-8859-15 or Windows-1252 applies, and any other declared charset is an error.
+CAMT (`src/camt.rs`, `parse_camt052(xml, BookingIdSource)`) fills the same `Transaction` fields; [Model](#2-model) lists both sources. A document that is valid UTF-8 is read as UTF-8 whatever its XML declaration says; otherwise the declared ISO-8859-1, ISO-8859-15 or Windows-1252 applies, and any other declared charset is an error. The pain.001 and pain.002 readers follow the same rule (`to_utf8` in `src/formats/xml.rs`).
 
 **Observed shape (Consorsbank, 75 masked `:86:` fields, `testbank/fixtures/replay/consorsbank-76030080.trace.json`):**
 

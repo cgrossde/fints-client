@@ -1,8 +1,53 @@
 //! A minimal XML element tree for the pain readers (pain.001 listings,
-//! pain.002 reports): local names, trimmed text, attributes.
+//! pain.002 reports): local names, trimmed text, attributes. Also the
+//! charset of a bank's XML document ([`to_utf8`]), for these and camt.
 
+use std::borrow::Cow;
+
+use encoding_rs::{Encoding, ISO_8859_15, UTF_8, WINDOWS_1252};
 use quick_xml::Reader;
 use quick_xml::events::{BytesStart, Event};
+
+/// The document as UTF-8, the only charset the XML reader takes.
+///
+/// Bytes that are valid UTF-8 are returned unchanged whatever the XML
+/// declaration says: a wrong label must not garble names. Other bytes are
+/// read in the declared charset if it is one of ISO-8859-1 (seen live in a
+/// camt.052), ISO-8859-15 and Windows-1252. Any other declared charset is
+/// an error, as guessing would garble text silently. Without a declared
+/// charset, or with UTF-8, the document is returned unchanged and the
+/// reader reports the bad bytes.
+pub(crate) fn to_utf8(xml: &[u8]) -> std::result::Result<Cow<'_, [u8]>, String> {
+    if std::str::from_utf8(xml).is_ok() {
+        return Ok(Cow::Borrowed(xml));
+    }
+    let declared = xml
+        .strip_prefix(b"<?xml")
+        .and_then(|rest| rest.split(|&b| b == b'>').next())
+        .and_then(|declaration| {
+            let at = declaration.windows(8).position(|w| w == b"encoding")?;
+            declaration[at + 8..]
+                .split(|&b| b == b'"' || b == b'\'')
+                .nth(1)
+        });
+    let Some(label) = declared else {
+        return Ok(Cow::Borrowed(xml));
+    };
+    match Encoding::for_label(label) {
+        Some(charset) if charset == UTF_8 => Ok(Cow::Borrowed(xml)),
+        // `for_label` maps ISO-8859-1 to its superset Windows-1252. Both
+        // charsets are single-byte: every byte decodes, and none above 0x7F
+        // becomes markup.
+        Some(charset) if charset == WINDOWS_1252 || charset == ISO_8859_15 => {
+            let (text, _) = charset.decode_without_bom_handling(xml);
+            Ok(Cow::Owned(text.into_owned().into_bytes()))
+        }
+        _ => Err(format!(
+            "unsupported charset \"{}\"",
+            label[..label.len().min(40)].escape_ascii()
+        )),
+    }
+}
 
 /// A minimal element tree: local names, trimmed text, attributes by
 /// local name.
@@ -41,7 +86,8 @@ impl Node {
     }
 
     pub fn parse(xml: &[u8]) -> std::result::Result<Node, String> {
-        let mut reader = Reader::from_reader(xml);
+        let xml = to_utf8(xml)?;
+        let mut reader = Reader::from_reader(xml.as_ref());
         let mut buf = Vec::new();
         let mut stack: Vec<Node> = Vec::new();
         let mut root: Option<Node> = None;

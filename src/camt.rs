@@ -35,10 +35,8 @@
 //! the ISO 20022 message definition and the German banking industry's (DK)
 //! camt usage notes as seen in bank responses; unknown elements are ignored.
 
-use std::borrow::Cow;
 use std::str::FromStr;
 
-use encoding_rs::{Encoding, ISO_8859_15, UTF_8, WINDOWS_1252};
 use jiff::civil::Date;
 use quick_xml::Reader;
 use quick_xml::events::{BytesStart, Event};
@@ -46,47 +44,8 @@ use rust_decimal::Decimal;
 
 use crate::banks::BookingIdSource;
 use crate::error::{FinTSError, Result};
+use crate::formats::xml::to_utf8;
 use crate::types::{Bic, Currency, Iban, Transaction, TransactionStatus};
-
-/// The document as UTF-8, the only charset the XML reader takes.
-///
-/// Bytes that are valid UTF-8 are returned unchanged whatever the XML
-/// declaration says: a wrong label must not garble names. Other bytes are
-/// read in the declared charset if it is one of ISO-8859-1 (seen live),
-/// ISO-8859-15 and Windows-1252. Any other declared charset is an error, as
-/// guessing would garble text silently. Without a declared charset, or with
-/// UTF-8, the document is returned unchanged and the reader reports the bad
-/// bytes.
-fn to_utf8(xml: &[u8]) -> Result<Cow<'_, [u8]>> {
-    if std::str::from_utf8(xml).is_ok() {
-        return Ok(Cow::Borrowed(xml));
-    }
-    let declared = xml
-        .strip_prefix(b"<?xml")
-        .and_then(|rest| rest.split(|&b| b == b'>').next())
-        .and_then(|declaration| {
-            let at = declaration.windows(8).position(|w| w == b"encoding")?;
-            declaration[at + 8..]
-                .split(|&b| b == b'"' || b == b'\'')
-                .nth(1)
-        });
-    let Some(label) = declared else {
-        return Ok(Cow::Borrowed(xml));
-    };
-    match Encoding::for_label(label) {
-        Some(charset) if charset == UTF_8 => Ok(Cow::Borrowed(xml)),
-        // `for_label` maps ISO-8859-1 to its superset Windows-1252. Both
-        // charsets are single-byte: no byte above 0x7F becomes markup.
-        Some(charset) if charset == WINDOWS_1252 || charset == ISO_8859_15 => charset
-            .decode_without_bom_handling_and_without_replacement(xml)
-            .map(|text| Cow::Owned(text.into_owned().into_bytes()))
-            .ok_or_else(|| camt_err(format!("text is not valid {}", charset.name()))),
-        _ => Err(camt_err(format!(
-            "unsupported charset \"{}\"",
-            label[..label.len().min(40)].escape_ascii()
-        ))),
-    }
-}
 
 /// Parse one camt.052 XML document into transactions, in document order.
 ///
@@ -107,7 +66,7 @@ fn to_utf8(xml: &[u8]) -> Result<Cow<'_, [u8]>> {
 /// A reference that occurs on more than one entry of the document is
 /// dropped from all of them.
 pub fn parse_camt052(xml: &[u8], booking_id: BookingIdSource) -> Result<Vec<Transaction>> {
-    let xml = to_utf8(xml)?;
+    let xml = to_utf8(xml).map_err(camt_err)?;
     let mut reader = Reader::from_reader(xml.as_ref());
 
     let mut buf = Vec::new();
@@ -705,6 +664,7 @@ fn dk_bank_tx_code(code: Option<&str>) -> (Option<String>, Option<String>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use encoding_rs::{Encoding, WINDOWS_1252};
 
     fn d(y: i16, m: i8, day: i8) -> Date {
         Date::new(y, m, day).unwrap()
